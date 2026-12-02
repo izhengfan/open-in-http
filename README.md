@@ -1,5 +1,7 @@
 # Open in http
 
+> **English reader?** Jump to the [English README](#english) at the end of this page.
+
 在 Windows 资源管理器右键菜单里加一个 **Open in http**：点一下，就用 Python 自带的 HTTP 服务把当前文件夹发布到浏览器，可以浏览目录、排序、下载文件。
 
 - 只用 Python 标准库，没有第三方依赖。
@@ -161,3 +163,173 @@ Windows 11 的传统注册表菜单默认收在 **显示更多选项** 里，点
 ## 致谢
 
 于 DeepSeek Harness 使用 DeepSeek-V4.1-Flash 开发。
+
+---
+
+## English
+
+### Open in http
+
+Adds an **Open in http** entry to the Windows Explorer right-click menu. One click serves the current folder over Python's built-in HTTP server so you can browse directories, sort them and download files in your browser.
+
+- Standard library only — no third-party dependencies.
+- A folder tree in the left sidebar that expands level by level, jumps on click and collapses with a single button.
+- Directory pages sortable by name, type, size and modified time (folders always come first).
+- Listens on `127.0.0.1` by default, so only this machine can connect.
+- The console window is the server: **closing it stops the service**.
+- Uninstall by deleting registry keys; no system files are touched.
+
+> Note: the web UI and the console output are in Chinese.
+
+![right-click menu](screenshot/right-click.png)
+
+![result](screenshot/result.png)
+
+### Where the menu appears
+
+| Right-click target | Opens |
+| --- | --- |
+| Empty space inside a folder | That folder |
+| A folder | That folder |
+| A drive | The drive's root |
+| Empty desktop | The Desktop folder |
+
+Windows 11: if the entry is not in the first-level menu, click **Show more options** or press `Shift + F10`.
+
+### Files
+
+| File | Purpose |
+| --- | --- |
+| `open_in_http.py` | The HTTP server itself: directory listing, sorting, downloads, opening the browser |
+| `install.cmd` | Install entry point (double-click; calls `install.ps1`) |
+| `install.ps1` | Finds Python and writes the per-user context-menu registry keys |
+| `uninstall.cmd` | Uninstall entry point (double-click) |
+| `uninstall.ps1` | Removes the context-menu registry keys |
+
+### Install
+
+Requires Windows and Python 3.7+.
+
+1. Double-click **`install.cmd`**.
+2. The script looks for a usable `python.exe` on `PATH`, through the `py` launcher, in the official installer's registry keys and in common installation folders.
+3. Once it prints "安装完成" (installation complete) you are done. No administrator rights are needed — only `HKCU` is written.
+
+If Python cannot be found automatically, or you want to pin a specific interpreter:
+
+```bat
+install.cmd -PythonPath "C:\path\to\python.exe"
+```
+
+Preview only, without writing to the registry:
+
+```bat
+install.cmd -DryRun
+```
+
+> If the menu entry stops working after moving or upgrading Python, run `install.cmd` again to refresh the stored path.
+
+### Usage
+
+Right-click a folder (or empty space in a folder, a drive, or the desktop) in Explorer and choose **Open in http**.
+
+A console window opens and shows something like:
+
+```text
+============================================================
+  Open in http
+  文件夹: D:\some\folder
+  地址:   http://127.0.0.1:8000/
+------------------------------------------------------------
+  浏览器会自动打开；关闭本窗口即可停止服务。
+  按 Ctrl+C 也可以停止。
+============================================================
+```
+
+The browser opens that address automatically:
+
+- Click a folder to go one level deeper;
+- The **file tree** on the left lists folders only (files stay in the table on the right); it expands subfolders, jumps on click, auto-expands and highlights the current directory, and the "☰ 文件树" button at the top collapses or expands the sidebar;
+- Click a file name to view it straight in the browser (images, PDFs, text, ...);
+- Click **下载** (Download) on the right of a row to download it as an attachment;
+- Click the **名称 / 类型 / 大小 / 修改时间** (name / type / size / modified) headers to sort, click again to flip the order; folders always come before files, the choice is remembered by the browser, and type groups by extension (TXT, PDF, JPG, ...);
+- The filter box at the top narrows the current directory; press `/` to focus it and `Esc` to clear it. Filtering survives sorting.
+
+**Close that console window and the server stops.**
+
+### Port and LAN access
+
+The default port is `8000`; if it is taken, the server tries 8001, 8002, ... automatically — no manual handling needed.
+
+You can also launch it from a terminal for more control:
+
+```bat
+python open_in_http.py "D:\some\folder" --port 9000
+python open_in_http.py "D:\some\folder" --host 0.0.0.0
+```
+
+- `--host 0.0.0.0` lets other devices on the same LAN reach `http://<this-pc-ip>:<port>/`. Windows Firewall may ask for permission on first run; allow it as needed.
+- The `OPEN_IN_HTTP_PORT` and `OPEN_IN_HTTP_HOST` environment variables set defaults.
+- `--no-browser` starts the server without opening a browser.
+
+> Security: the server has no authentication. The default `127.0.0.1` is reachable from this machine only; do not leave `0.0.0.0` exposed on an untrusted network unless you understand the risk.
+
+### Uninstall
+
+Double-click **`uninstall.cmd`**, or run:
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1
+```
+
+It deletes these registry keys (all under the current user, other users are unaffected):
+
+```text
+HKCU\Software\Classes\Directory\shell\OpenInHttp
+HKCU\Software\Classes\Directory\Background\shell\OpenInHttp
+HKCU\Software\Classes\Drive\shell\OpenInHttp
+HKCU\Software\Classes\DesktopBackground\Shell\OpenInHttp
+```
+
+### FAQ
+
+**The menu entry does nothing / the window flashes and disappears**
+
+Run it once by hand in `cmd` to see the actual error:
+
+```bat
+python open_in_http.py .
+```
+
+The most common cause is Python being moved or uninstalled after installation; run `install.cmd` again.
+
+**Not in the Windows 11 first-level menu**
+
+Windows 11 tucks legacy registry menus under **Show more options**; click it or press `Shift + F10`. This project does not use the signed MSIX/IExplorerCommand approach, so it cannot appear in the first level.
+
+**The browser did not open**
+
+The console prints the address; copy it into the browser manually.
+
+**What is the difference between Download and clicking the file name?**
+
+Clicking the file name lets the browser decide whether to preview or download; the **下载** button forces `Content-Disposition: attachment`, so it always downloads.
+
+**Can it do anything besides browsing and downloading?**
+
+No — the server is read-only: no upload, delete or rename.
+
+### Implementation notes
+
+`open_in_http.py` builds on the standard library's `http.server.ThreadingHTTPServer` + `SimpleHTTPRequestHandler`:
+
+- overrides `list_directory()` to render the Chinese directory page (folders first, sizes, modified times, breadcrumbs, filter box);
+- header sorting happens in the browser: each row carries the raw file name / type / byte size / timestamp, so clicking a header reorders instantly and stores the choice in `localStorage` without reloading the page;
+- the left tree lists folders only and fetches children as JSON on demand via `?tree=1&path=...`, so the whole tree is never scanned at once;
+- forced downloads come from `?download=1` and `Content-Disposition`;
+- the port is tried from `--port` upward, skipping occupied ones;
+- the browser is opened 0.4 s after startup so it does not race the server;
+- `SO_REUSEADDR` is disabled on Windows so a second instance cannot silently grab the same port.
+
+### Credits
+
+Built with DeepSeek-V4.1-Flash in DeepSeek Harness.
