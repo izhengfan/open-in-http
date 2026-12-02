@@ -1,0 +1,186 @@
+﻿#Requires -Version 5.1
+<#
+    为当前用户添加资源管理器右键菜单：Open in http
+
+    用法：
+        install.cmd
+        install.cmd -PythonPath "C:\path\to\python.exe"
+        install.cmd -DryRun
+
+    只写入 HKCU（当前用户），不需要管理员权限。
+#>
+[CmdletBinding()]
+param(
+    [string]$PythonPath,
+    [string]$MenuText = 'Open in http',
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = 'Stop'
+$ScriptDir = $PSScriptRoot
+$ServerScript = Join-Path $ScriptDir 'open_in_http.py'
+if (-not (Test-Path -LiteralPath $ServerScript -PathType Leaf)) {
+    throw "找不到 open_in_http.py：$ServerScript"
+}
+$ServerScript = (Resolve-Path -LiteralPath $ServerScript).Path
+
+
+function Test-PythonExe {
+    param([string]$Exe)
+
+    if ([string]::IsNullOrWhiteSpace($Exe)) { return $null }
+
+    $item = Get-Item -LiteralPath $Exe -ErrorAction SilentlyContinue
+    if (-not $item) { return $null }
+
+    if ($item.PSIsContainer) {
+        $Exe = Join-Path $item.FullName 'python.exe'
+        if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { return $null }
+    }
+    else {
+        $Exe = $item.FullName
+    }
+
+    # 跳过 Microsoft Store 的 python.exe 占位程序
+    if ($Exe -like '*\WindowsApps\python*.exe') { return $null }
+
+    try {
+        $output = & $Exe -c "import sys; assert sys.version_info >= (3, 7); print(sys.executable)" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $output) {
+            $resolved = ($output | Select-Object -Last 1).Trim()
+            if ($resolved -and (Test-Path -LiteralPath $resolved -PathType Leaf)) {
+                return $resolved
+            }
+        }
+    }
+    catch {
+        return $null
+    }
+    return $null
+}
+
+
+function Find-Python {
+    $candidates = New-Object System.Collections.Generic.List[string]
+
+    if ($PythonPath) { $candidates.Add($PythonPath) }
+
+    foreach ($name in @('python.exe', 'python3.exe')) {
+        Get-Command $name -All -ErrorAction SilentlyContinue | ForEach-Object {
+            if ($_.Source) { $candidates.Add($_.Source) }
+        }
+    }
+
+    $pyLauncher = Get-Command 'py.exe' -ErrorAction SilentlyContinue
+    if ($pyLauncher) {
+        try {
+            $out = & $pyLauncher.Source -3 -c "import sys; print(sys.executable)" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $out) {
+                $candidates.Add((($out | Select-Object -Last 1)).Trim())
+            }
+        }
+        catch { }
+    }
+
+    # 官方安装器写入的注册表信息
+    $pyRoots = @(
+        'HKCU:\Software\Python\PythonCore',
+        'HKLM:\Software\Python\PythonCore',
+        'HKLM:\Software\WOW6432Node\Python\PythonCore'
+    )
+    foreach ($root in $pyRoots) {
+        if (-not (Test-Path -Path $root)) { continue }
+        foreach ($versionKey in (Get-ChildItem -Path $root -ErrorAction SilentlyContinue)) {
+            $installKey = Join-Path $versionKey.PSPath 'InstallPath'
+            if (-not (Test-Path -Path $installKey)) { continue }
+            $props = Get-ItemProperty -LiteralPath $installKey -ErrorAction SilentlyContinue
+            if (-not $props) { continue }
+            if ($props.ExecutablePath) { $candidates.Add([string]$props.ExecutablePath) }
+            if ($props.'(default)') { $candidates.Add([string]$props.'(default)') }
+        }
+    }
+
+    # 常见安装目录
+    $patterns = @()
+    if ($env:LOCALAPPDATA) {
+        $patterns += (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python*\python.exe')
+    }
+    if ($env:ProgramFiles) {
+        $patterns += (Join-Path $env:ProgramFiles 'Python*\python.exe')
+    }
+    foreach ($pattern in $patterns) {
+        Get-Item -Path $pattern -ErrorAction SilentlyContinue | ForEach-Object {
+            $candidates.Add($_.FullName)
+        }
+    }
+
+    $seen = @{}
+    foreach ($candidate in $candidates) {
+        if (-not $candidate) { continue }
+        $key = $candidate.ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        $resolved = Test-PythonExe $candidate
+        if ($resolved) { return $resolved }
+    }
+
+    return $null
+}
+
+
+$pythonExe = Find-Python
+if (-not $pythonExe) {
+    throw @"
+未找到可用的 Python 3.7 及以上版本。
+请先安装 Python：https://www.python.org/downloads/
+或指定路径：install.cmd -PythonPath "C:\path\to\python.exe"
+"@
+}
+
+$pythonVersion = (& $pythonExe --version 2>&1 | Out-String).Trim()
+Write-Host "Python: $pythonExe"
+Write-Host "版本:   $pythonVersion"
+Write-Host "脚本:   $ServerScript"
+Write-Host ''
+
+# "%V\." 里的 "\.", 是为了避免驱动器根目录（如 D:\）的结尾反斜杠
+# 把命令行的结束引号转义掉。
+$command = '"{0}" "{1}" "%V\."' -f $pythonExe, $ServerScript
+$icon = '"{0}",0' -f $pythonExe
+
+$verbKeys = @(
+    'HKCU:\Software\Classes\Directory\shell\OpenInHttp',
+    'HKCU:\Software\Classes\Directory\Background\shell\OpenInHttp',
+    'HKCU:\Software\Classes\Drive\shell\OpenInHttp',
+    'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttp'
+)
+
+if ($DryRun) {
+    Write-Host '[DryRun] 将写入以下注册表项：' -ForegroundColor Yellow
+    foreach ($key in $verbKeys) {
+        Write-Host "  $key"
+    }
+    Write-Host "  默认值: $MenuText"
+    Write-Host "  Icon:   $icon"
+    Write-Host "  命令:   $command"
+    Write-Host ''
+    Write-Host '未做任何修改。' -ForegroundColor Yellow
+    return
+}
+
+foreach ($key in $verbKeys) {
+    New-Item -Path $key -Force | Out-Null
+    Set-Item -Path $key -Value $MenuText
+    New-ItemProperty -Path $key -Name 'Icon' -Value $icon -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $key -Name 'NoWorkingDirectory' -Value ([string]::Empty) -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $key -Name 'Position' -Value 'Top' -PropertyType String -Force | Out-Null
+
+    New-Item -Path "$key\command" -Force | Out-Null
+    Set-Item -Path "$key\command" -Value $command
+}
+
+Write-Host '安装完成。' -ForegroundColor Green
+Write-Host "已添加右键菜单：“$MenuText”"
+Write-Host '可在以下位置使用：文件夹空白处、文件夹、驱动器、桌面空白处。'
+Write-Host 'Windows 11：若第一层菜单中看不到，请点“显示更多选项”或按 Shift+F10。'
+Write-Host '卸载：运行 uninstall.cmd'
