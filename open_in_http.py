@@ -22,6 +22,7 @@ import threading
 import time
 import urllib.parse
 import webbrowser
+import zipfile
 from functools import partial
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -30,6 +31,20 @@ APP_NAME = "Open in http"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 PORT_ATTEMPTS = 50
+
+# ZIP speed trade-off: compress small, compressible files at the fastest
+# deflate level; store large files and already-compressed formats as-is.
+ZIP_STORE_THRESHOLD = 8 * 1024 * 1024
+ZIP_STORE_EXTENSIONS = frozenset(
+    {
+        ".7z", ".aac", ".apk", ".avi", ".avif", ".bz2", ".cab", ".docx",
+        ".epub", ".flac", ".gif", ".gz", ".heic", ".iso", ".jar", ".jpeg",
+        ".jpg", ".lz4", ".m4a", ".m4v", ".mkv", ".mov", ".mp3", ".mp4",
+        ".msi", ".ogg", ".opus", ".pdf", ".png", ".pptx", ".rar", ".tif",
+        ".tiff", ".webm", ".webp", ".wmv", ".woff", ".woff2", ".xlsx", ".xz",
+        ".zip", ".zst",
+    }
+)
 
 STYLE = """
 :root {
@@ -64,6 +79,14 @@ body {
   flex-direction: column;
 }
 header { padding: 24px 32px 8px; }
+.header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.zip-current { flex: none; margin-top: 2px; }
 .crumbs { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .crumbs a { color: var(--accent); text-decoration: none; }
 .crumbs a:hover { text-decoration: underline; }
@@ -293,7 +316,10 @@ __STYLE__
 </head>
 <body>
 <header>
-  <div class="crumbs">__CRUMBS__</div>
+  <div class="header-row">
+    <div class="crumbs">__CRUMBS__</div>
+    <a class="btn zip-current" href="__CURRENT_ZIP__" title="把当前目录打包为 zip 下载">下载当前目录 ZIP</a>
+  </div>
   <div class="meta">__META__</div>
 </header>
 <div class="toolbar">
@@ -628,6 +654,49 @@ def format_time(timestamp: float | None) -> str:
         return "—"
 
 
+class ChunkedWriter:
+    """File-like sink that frames writes as HTTP/1.1 chunked transfer.
+
+    Deliberately exposes no tell()/seek(): zipfile then treats the stream as
+    non-seekable and emits entries with data descriptors, so the archive can
+    be sent while it is being built instead of buffering it first.
+    """
+
+    def __init__(self, stream, chunk_size: int = 64 * 1024):
+        self.stream = stream
+        self.chunk_size = chunk_size
+        self.buffer = bytearray()
+        self.finished = False
+
+    def write(self, data) -> int:
+        if not data:
+            return 0
+        self.buffer.extend(data)
+        while len(self.buffer) >= self.chunk_size:
+            self._write_chunk(bytes(self.buffer[: self.chunk_size]))
+            del self.buffer[: self.chunk_size]
+        return len(data)
+
+    def _write_chunk(self, chunk: bytes) -> None:
+        self.stream.write(f"{len(chunk):X}\r\n".encode("ascii"))
+        self.stream.write(chunk)
+        self.stream.write(b"\r\n")
+
+    def flush(self) -> None:
+        if self.buffer:
+            self._write_chunk(bytes(self.buffer))
+            self.buffer.clear()
+        self.stream.flush()
+
+    def finish(self) -> None:
+        if self.finished:
+            return
+        self.flush()
+        self.stream.write(b"0\r\n\r\n")
+        self.stream.flush()
+        self.finished = True
+
+
 class FolderRequestHandler(SimpleHTTPRequestHandler):
     """Directory listing + forced-download support for one folder tree."""
 
@@ -647,6 +716,9 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             return None
 
         entries.sort(key=lambda entry: (not entry.is_dir(), entry.name.casefold()))
+
+        rel = os.path.relpath(os.path.abspath(path), self.root)
+        current_path = "" if rel == "." else rel.replace(os.sep, "/")
 
         rows = []
         if os.path.abspath(path) != self.root:
@@ -674,7 +746,11 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             if is_dir:
                 icon = "📁"
                 size_text = "—"
-                download = ""
+                child_rel = f"{current_path}/{entry.name}" if current_path else entry.name
+                download = (
+                    '<a class="btn" href="%s" title="打包下载为 zip">ZIP</a>'
+                    % html.escape(self._zip_url(child_rel), quote=True)
+                )
                 type_key, type_text = "", "文件夹"
             else:
                 icon = "🔗" if is_link else "📄"
@@ -717,8 +793,6 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             rows.append('<tr><td class="empty" colspan="5">此文件夹为空</td></tr>')
 
         root_name = os.path.basename(self.root.rstrip("\\/")) or self.root
-        rel = os.path.relpath(os.path.abspath(path), self.root)
-        current_path = "" if rel == "." else rel.replace(os.sep, "/")
         title = f"{root_name} - {APP_NAME}"
         crumbs = self._breadcrumbs(path)
         meta = html.escape(os.path.abspath(path))
@@ -731,6 +805,7 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             .replace("__META__", meta)
             .replace("__ROOT_LABEL__", html.escape(root_name, quote=True))
             .replace("__CURRENT_PATH__", html.escape(current_path, quote=True))
+            .replace("__CURRENT_ZIP__", html.escape(self._zip_url(current_path), quote=True))
             .replace("__ROWS__", "\n".join(rows))
             .replace("__FOOTER__", footer)
         )
@@ -769,14 +844,50 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
         )
         return f"/{quoted}/"
 
-    def _send_tree(self, raw_path: str) -> None:
+    @staticmethod
+    def _zip_url(relative: str) -> str:
+        return "/?zip=1&path=" + urllib.parse.quote(
+            relative, safe="", errors="surrogatepass"
+        )
+
+    @staticmethod
+    def _archive_stem(folder: str) -> str:
+        name = os.path.basename(folder.rstrip("\\/"))
+        if not name:
+            drive, _ = os.path.splitdrive(folder)
+            name = f"{drive.rstrip(':')}_drive" if drive else "root"
+        return name or "root"
+
+    @staticmethod
+    def _zip_compression(name: str, size: int) -> int:
+        ext = os.path.splitext(name)[1].lower()
+        if size >= ZIP_STORE_THRESHOLD or ext in ZIP_STORE_EXTENSIONS:
+            return zipfile.ZIP_STORED
+        return zipfile.ZIP_DEFLATED
+
+    @staticmethod
+    def _attachment_header(name: str) -> str:
+        name = name.replace("\r", "_").replace("\n", "_")
+        quoted = urllib.parse.quote(name, safe="", errors="surrogatepass")
+        fallback = name.encode("ascii", "replace").decode("ascii").replace('"', "_")
+        return 'attachment; filename="%s"; filename*=UTF-8\'\'%s' % (fallback, quoted)
+
+    def _resolve_relative(self, raw_path: str):
         relative = raw_path.replace("\\", "/").strip("/")
         parts = relative.split("/") if relative else []
-        if any(part in ("", ".", "..") or ":" in part for part in parts):
+        if "\x00" in raw_path or any(
+            part in ("", ".", "..") or ":" in part for part in parts
+        ):
+            return None
+        target = os.path.join(self.root, *parts) if parts else self.root
+        return relative, parts, target
+
+    def _send_tree(self, raw_path: str) -> None:
+        resolved = self._resolve_relative(raw_path)
+        if resolved is None:
             self.send_error(HTTPStatus.BAD_REQUEST, "Invalid tree path")
             return
-
-        target = os.path.join(self.root, *parts) if parts else self.root
+        relative, parts, target = resolved
         if not os.path.isdir(target):
             self.send_error(HTTPStatus.NOT_FOUND, "Directory not found")
             return
@@ -814,10 +925,98 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_zip(self, raw_path: str) -> None:
+        resolved = self._resolve_relative(raw_path)
+        if resolved is None:
+            self.send_error(HTTPStatus.BAD_REQUEST, "Invalid zip path")
+            return
+        _, _, target = resolved
+        if not os.path.isdir(target):
+            self.send_error(HTTPStatus.NOT_FOUND, "Directory not found")
+            return
+
+        stem = self._archive_stem(target)
+        filename = f"{stem}.zip"
+
+        # Stream the archive while it is built: the browser starts saving
+        # immediately, and no temporary copy of the whole ZIP is written.
+        self.protocol_version = "HTTP/1.1"
+        self.close_connection = True
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", self._attachment_header(filename))
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+        writer = ChunkedWriter(self.wfile)
+        try:
+            with zipfile.ZipFile(
+                writer,
+                "w",
+                compression=zipfile.ZIP_STORED,
+                allowZip64=True,
+            ) as archive:
+                for dirpath, dirnames, filenames in os.walk(
+                    target, followlinks=False, onerror=lambda error: None
+                ):
+                    dirnames.sort(key=str.casefold)
+                    filenames.sort(key=str.casefold)
+
+                    rel_dir = os.path.relpath(dirpath, target)
+                    if rel_dir == ".":
+                        arc_dir = stem
+                    else:
+                        arc_dir = stem + "/" + rel_dir.replace(os.sep, "/")
+
+                    try:
+                        archive.write(dirpath, arc_dir)
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                        raise
+                    except (OSError, ValueError):
+                        pass
+
+                    for name in filenames:
+                        full = os.path.join(dirpath, name)
+                        if os.path.islink(full):
+                            continue
+                        try:
+                            size = os.path.getsize(full)
+                        except OSError:
+                            continue
+
+                        compress = self._zip_compression(name, size)
+                        arcname = arc_dir + "/" + name
+                        try:
+                            if compress == zipfile.ZIP_DEFLATED:
+                                archive.write(
+                                    full,
+                                    arcname,
+                                    compress_type=compress,
+                                    compresslevel=1,
+                                )
+                            else:
+                                archive.write(full, arcname, compress_type=compress)
+                        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                            raise
+                        except (OSError, ValueError):
+                            continue
+
+            writer.finish()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        except Exception as exc:
+            self.log_error("zip streaming failed: %r", exc)
+
     # -- downloads --------------------------------------------------------
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(url.query)
+        if "zip" in query:
+            self._send_zip(query.get("path", [""])[0])
+            return
         if "tree" in query:
             self._send_tree(query.get("path", [""])[0])
             return
@@ -838,16 +1037,11 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
         try:
             size = os.fstat(file_obj.fileno()).st_size
             name = os.path.basename(path)
-            quoted = urllib.parse.quote(name, safe="", errors="surrogatepass")
-            fallback = name.encode("ascii", "replace").decode("ascii").replace('"', "_")
 
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(size))
-            self.send_header(
-                "Content-Disposition",
-                'attachment; filename="%s"; filename*=UTF-8\'\'%s' % (fallback, quoted),
-            )
+            self.send_header("Content-Disposition", self._attachment_header(name))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             shutil.copyfileobj(file_obj, self.wfile)
