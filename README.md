@@ -2,12 +2,12 @@
 
 > **English reader?** Jump to the [English README](#english) at the end of this page.
 
-在 Windows 资源管理器右键菜单里加一个 **Open in http**：点一下，就用 Python 自带的 HTTP 服务把当前文件夹发布到浏览器，可以浏览目录、排序、下载文件。
+在 Windows 资源管理器右键菜单里加 **Open in http**/**open in http shared**：点一下，就用 Python 自带的 HTTP 服务把当前文件夹发布到浏览器，可以浏览目录、排序、下载文件。
 
 - 只用 Python 标准库，没有第三方依赖。
 - 左侧文件夹树可以逐级展开、点击跳转，也可以一键收起。
 - 目录页可以按名称、类型、大小、修改时间排序（文件夹始终在前）。
-- 服务默认只监听 `127.0.0.1`，仅本机可访问。
+- 两个入口：**Open in http** 只监听 `127.0.0.1`（仅本机），**open in http shared** 监听 `0.0.0.0`（局域网可访问）。
 - 控制台窗口就是服务本身：**关闭窗口即停止服务**。
 - 删除注册表项即可卸载，不改系统文件。
 
@@ -24,6 +24,8 @@
 | 驱动器上 | 驱动器根目录 |
 | 桌面空白处 | 桌面文件夹 |
 
+表中四个位置都会出现 **Open in http** 和 **open in http shared** 两个菜单项。
+
 Windows 11：如果第一层菜单里没有，点 **显示更多选项**，或按 `Shift + F10`。
 
 ## 文件说明
@@ -32,9 +34,9 @@ Windows 11：如果第一层菜单里没有，点 **显示更多选项**，或�
 | --- | --- |
 | `open_in_http.py` | HTTP 服务本体：目录列表、排序、文件下载、自动打开浏览器 |
 | `install.cmd` | 安装入口（双击即可，内部调用 `install.ps1`） |
-| `install.ps1` | 查找 Python、写入当前用户的右键菜单注册表项 |
+| `install.ps1` | 查找 Python、写入当前用户的两套右键菜单注册表项（本机 / 共享） |
 | `uninstall.cmd` | 卸载入口（双击即可） |
-| `uninstall.ps1` | 删除右键菜单注册表项 |
+| `uninstall.ps1` | 删除两套右键菜单注册表项 |
 
 ## 安装
 
@@ -42,7 +44,7 @@ Windows 11：如果第一层菜单里没有，点 **显示更多选项**，或�
 
 1. 双击 **`install.cmd`**。
 2. 脚本会自动在 `PATH`、`py` 启动器、Python 官方安装器注册表、常见安装目录里寻找可用的 `python.exe`。
-3. 看到“安装完成”即可使用，不需要管理员权限（只写 `HKCU`）。
+3. 看到“安装完成”即可使用；脚本会一次装好 **Open in http** 和 **open in http shared** 两个菜单项，不需要管理员权限（只写 `HKCU`）。
 
 如果自动找不到 Python，或想指定某个解释器：
 
@@ -60,7 +62,7 @@ install.cmd -DryRun
 
 ## 使用
 
-在资源管理器里对文件夹（或文件夹空白处/驱动器/桌面）点右键，选择 **Open in http**。
+在资源管理器里对文件夹（或文件夹空白处/驱动器/桌面）点右键，选择 **Open in http**；需要局域网共享时选 **open in http shared**（见下文）。
 
 会弹出一个控制台窗口，显示类似：
 
@@ -86,6 +88,28 @@ install.cmd -DryRun
 
 **关闭那个控制台窗口，服务就停止了。**
 
+### 分享给局域网：open in http shared
+
+右键选 **open in http shared**，打开的页面和普通入口完全一样，区别是服务绑定在 `0.0.0.0`，同一局域网内的其他设备也能访问。
+
+控制台里 `地址` 的下面会多出一行 `共享地址`：
+
+```text
+============================================================
+  Open in http
+  文件夹: D:\some\folder
+  地址:   http://127.0.0.1:8000/
+  共享地址: http://192.168.1.10:8000/
+------------------------------------------------------------
+  浏览器会自动打开；关闭本窗口即可停止服务。
+  按 Ctrl+C 也可以停止。
+============================================================
+```
+
+- 把 `共享地址` 复制给同一局域网内的人，对方在浏览器里粘贴就能访问。
+
+> 共享模式没有登录验证，同一网络里的人都能浏览和下载这几个目录，请只在可信网络里使用；不分享时关闭控制台窗口即可停止服务。
+
 ## 端口与局域网
 
 默认端口是 `8000`，如果被占用会自动顺延（8001、8002……），无需手动处理。
@@ -97,11 +121,11 @@ python open_in_http.py "D:\some\folder" --port 9000
 python open_in_http.py "D:\some\folder" --host 0.0.0.0
 ```
 
-- `--host 0.0.0.0`：允许同一局域网内的其他设备访问 `http://本机IP:端口/`。首次运行时 Windows 防火墙可能会询问，请按需放行。
+- `--host 0.0.0.0`：允许同一局域网内的其他设备访问 `http://本机IP:端口/`，效果等同右键菜单里的 **open in http shared**。首次运行时 Windows 防火墙可能会询问，请按需放行。
 - 环境变量 `OPEN_IN_HTTP_PORT`、`OPEN_IN_HTTP_HOST` 也可以设置默认值。
 - `--no-browser`：只启动服务，不自动开浏览器。
 
-> 安全提示：服务没有登录验证。默认的 `127.0.0.1` 只有本机能访问；除非你清楚风险，不要长期用 `0.0.0.0` 暴露在不可信网络中。
+> 安全提示：服务没有登录验证。默认的 `127.0.0.1` 只有本机能访问；**open in http shared** 和 `--host 0.0.0.0` 会让同一网络里的其他人也能访问，除非你清楚风险，不要长期暴露在不可信网络中。
 
 ## 卸载
 
@@ -111,13 +135,17 @@ python open_in_http.py "D:\some\folder" --host 0.0.0.0
 powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1
 ```
 
-它会删除以下注册表项（都在当前用户下，不影响其他用户）：
+它会删除以下两套、共 8 个注册表项（都在当前用户下，不影响其他用户）：
 
 ```text
 HKCU\Software\Classes\Directory\shell\OpenInHttp
 HKCU\Software\Classes\Directory\Background\shell\OpenInHttp
 HKCU\Software\Classes\Drive\shell\OpenInHttp
 HKCU\Software\Classes\DesktopBackground\Shell\OpenInHttp
+HKCU\Software\Classes\Directory\shell\OpenInHttpShared
+HKCU\Software\Classes\Directory\Background\shell\OpenInHttpShared
+HKCU\Software\Classes\Drive\shell\OpenInHttpShared
+HKCU\Software\Classes\DesktopBackground\Shell\OpenInHttpShared
 ```
 
 ## 常见问题
@@ -140,6 +168,10 @@ Windows 11 的传统注册表菜单默认收在 **显示更多选项** 里，点
 
 控制台里会打印访问地址，手动复制到浏览器即可。
 
+**共享地址别人打不开 / 手机连不上**
+
+先确认两台设备在同一个局域网。如果第一次启动时防火墙弹窗点了“取消”，需要到 Windows 防火墙设置里允许 Python。多网卡或 VPN 场景下自动检测的地址可能不对，用 `ipconfig` 确认局域网 IPv4，端口和 `地址` 行保持一致。
+
 **下载按钮和直接点文件名有什么区别？**
 
 直接点文件名由浏览器决定“预览还是下载”；右侧“下载”按钮强制使用 `Content-Disposition: attachment`，一定会下载。
@@ -157,6 +189,7 @@ Windows 11 的传统注册表菜单默认收在 **显示更多选项** 里，点
 - 左侧文件树只列文件夹，按需通过 `?tree=1&path=...` 拉取子目录 JSON，避免一次扫描整棵目录树；
 - 通过 `?download=1` 和 `Content-Disposition` 提供强制下载；
 - 端口从 `--port` 开始依次尝试，被占用就顺延；
+- `0.0.0.0` 模式下用一次 UDP 路由探测取出本机局域网 IPv4，打印可直接分享的 `共享地址`（探测失败就不打这一行）；
 - 启动后延迟 0.4 秒再调用 `webbrowser.open()`，避免浏览器早于服务就绪；
 - Windows 下关闭 `SO_REUSEADDR`，防止第二个实例静默抢占同一端口。
 
@@ -170,12 +203,12 @@ Windows 11 的传统注册表菜单默认收在 **显示更多选项** 里，点
 
 ### Open in http
 
-Adds an **Open in http** entry to the Windows Explorer right-click menu. One click serves the current folder over Python's built-in HTTP server so you can browse directories, sort them and download files in your browser.
+Adds **Open in http**/**open in http shared** entry to the Windows Explorer right-click menu. One click serves the current folder over Python's built-in HTTP server so you can browse directories, sort them and download files in your browser.
 
 - Standard library only — no third-party dependencies.
 - A folder tree in the left sidebar that expands level by level, jumps on click and collapses with a single button.
 - Directory pages sortable by name, type, size and modified time (folders always come first).
-- Listens on `127.0.0.1` by default, so only this machine can connect.
+- Two entries: **Open in http** listens on `127.0.0.1` (this machine only), **open in http shared** listens on `0.0.0.0` (reachable from the LAN).
 - The console window is the server: **closing it stops the service**.
 - Uninstall by deleting registry keys; no system files are touched.
 
@@ -194,6 +227,8 @@ Adds an **Open in http** entry to the Windows Explorer right-click menu. One cli
 | A drive | The drive's root |
 | Empty desktop | The Desktop folder |
 
+Both **Open in http** and **open in http shared** appear in all four places.
+
 Windows 11: if the entry is not in the first-level menu, click **Show more options** or press `Shift + F10`.
 
 ### Files
@@ -202,9 +237,9 @@ Windows 11: if the entry is not in the first-level menu, click **Show more optio
 | --- | --- |
 | `open_in_http.py` | The HTTP server itself: directory listing, sorting, downloads, opening the browser |
 | `install.cmd` | Install entry point (double-click; calls `install.ps1`) |
-| `install.ps1` | Finds Python and writes the per-user context-menu registry keys |
+| `install.ps1` | Finds Python and writes the two per-user context-menu key sets (local / shared) |
 | `uninstall.cmd` | Uninstall entry point (double-click) |
-| `uninstall.ps1` | Removes the context-menu registry keys |
+| `uninstall.ps1` | Removes both context-menu key sets |
 
 ### Install
 
@@ -212,7 +247,7 @@ Requires Windows and Python 3.7+.
 
 1. Double-click **`install.cmd`**.
 2. The script looks for a usable `python.exe` on `PATH`, through the `py` launcher, in the official installer's registry keys and in common installation folders.
-3. Once it prints "安装完成" (installation complete) you are done. No administrator rights are needed — only `HKCU` is written.
+3. Once it prints "安装完成" (installation complete) you are done; both **Open in http** and **open in http shared** are installed. No administrator rights are needed — only `HKCU` is written.
 
 If Python cannot be found automatically, or you want to pin a specific interpreter:
 
@@ -230,7 +265,7 @@ install.cmd -DryRun
 
 ### Usage
 
-Right-click a folder (or empty space in a folder, a drive, or the desktop) in Explorer and choose **Open in http**.
+Right-click a folder (or empty space in a folder, a drive, or the desktop) in Explorer and choose **Open in http** — or **open in http shared** to share it on the LAN (see below).
 
 A console window opens and shows something like:
 
@@ -256,6 +291,28 @@ The browser opens that address automatically:
 
 **Close that console window and the server stops.**
 
+### Share on the LAN: open in http shared
+
+Choosing **open in http shared** opens exactly the same page, but the server binds to `0.0.0.0` so other devices on the same LAN can reach it too.
+
+The console then prints an extra `共享地址` (share address) line under `地址`:
+
+```text
+============================================================
+  Open in http
+  文件夹: D:\some\folder
+  地址:   http://127.0.0.1:8000/
+  共享地址: http://192.168.1.10:8000/
+------------------------------------------------------------
+  浏览器会自动打开；关闭本窗口即可停止服务。
+  按 Ctrl+C 也可以停止。
+============================================================
+```
+
+- Copy the `共享地址` line to anyone on the same LAN; they paste it into a browser. You can also open it on a phone or tablet.
+
+> Shared mode has no authentication: anyone on the network can browse and download these folders, so use it on trusted networks only. Close the console window to stop sharing.
+
 ### Port and LAN access
 
 The default port is `8000`; if it is taken, the server tries 8001, 8002, ... automatically — no manual handling needed.
@@ -267,11 +324,11 @@ python open_in_http.py "D:\some\folder" --port 9000
 python open_in_http.py "D:\some\folder" --host 0.0.0.0
 ```
 
-- `--host 0.0.0.0` lets other devices on the same LAN reach `http://<this-pc-ip>:<port>/`. Windows Firewall may ask for permission on first run; allow it as needed.
+- `--host 0.0.0.0` lets other devices on the same LAN reach `http://<this-pc-ip>:<port>/` — the same as the **open in http shared** menu entry. Windows Firewall may ask for permission on first run; allow it as needed.
 - The `OPEN_IN_HTTP_PORT` and `OPEN_IN_HTTP_HOST` environment variables set defaults.
 - `--no-browser` starts the server without opening a browser.
 
-> Security: the server has no authentication. The default `127.0.0.1` is reachable from this machine only; do not leave `0.0.0.0` exposed on an untrusted network unless you understand the risk.
+> Security: the server has no authentication. The default `127.0.0.1` is reachable from this machine only; **open in http shared** and `--host 0.0.0.0` expose it to everyone on your network, so do not leave that exposed on an untrusted network unless you understand the risk.
 
 ### Uninstall
 
@@ -281,13 +338,17 @@ Double-click **`uninstall.cmd`**, or run:
 powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1
 ```
 
-It deletes these registry keys (all under the current user, other users are unaffected):
+It deletes both key sets — eight keys in total (all under the current user, other users are unaffected):
 
 ```text
 HKCU\Software\Classes\Directory\shell\OpenInHttp
 HKCU\Software\Classes\Directory\Background\shell\OpenInHttp
 HKCU\Software\Classes\Drive\shell\OpenInHttp
 HKCU\Software\Classes\DesktopBackground\Shell\OpenInHttp
+HKCU\Software\Classes\Directory\shell\OpenInHttpShared
+HKCU\Software\Classes\Directory\Background\shell\OpenInHttpShared
+HKCU\Software\Classes\Drive\shell\OpenInHttpShared
+HKCU\Software\Classes\DesktopBackground\Shell\OpenInHttpShared
 ```
 
 ### FAQ
@@ -310,6 +371,10 @@ Windows 11 tucks legacy registry menus under **Show more options**; click it or 
 
 The console prints the address; copy it into the browser manually.
 
+**The shared address does not open / other devices cannot connect**
+
+Make sure both devices are on the same LAN. If you dismissed the Windows Firewall prompt on first run, allow Python in the firewall settings. With multiple adapters or a VPN the detected address may be wrong; check `ipconfig` for the LAN IPv4 address and use the same port as the `地址` line.
+
 **What is the difference between Download and clicking the file name?**
 
 Clicking the file name lets the browser decide whether to preview or download; the **下载** button forces `Content-Disposition: attachment`, so it always downloads.
@@ -327,6 +392,7 @@ No — the server is read-only: no upload, delete or rename.
 - the left tree lists folders only and fetches children as JSON on demand via `?tree=1&path=...`, so the whole tree is never scanned at once;
 - forced downloads come from `?download=1` and `Content-Disposition`;
 - the port is tried from `--port` upward, skipping occupied ones;
+- in `0.0.0.0` mode a one-shot UDP route probe finds the LAN IPv4 address for the copyable `共享地址` line (omitted when detection fails);
 - the browser is opened 0.4 s after startup so it does not race the server;
 - `SO_REUSEADDR` is disabled on Windows so a second instance cannot silently grab the same port.
 
