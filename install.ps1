@@ -1,6 +1,6 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
-    为当前用户添加资源管理器右键菜单：Open in http
+    为当前用户添加资源管理器右键菜单：Open in http 和 open in http shared
 
     用法：
         install.cmd
@@ -13,6 +13,7 @@
 param(
     [string]$PythonPath,
     [string]$MenuText = 'Open in http',
+    [string]$SharedMenuText = 'open in http shared',
     [switch]$DryRun
 )
 
@@ -145,42 +146,80 @@ Write-Host ''
 
 # "%V\." 里的 "\.", 是为了避免驱动器根目录（如 D:\）的结尾反斜杠
 # 把命令行的结束引号转义掉。
-$command = '"{0}" "{1}" "%V\."' -f $pythonExe, $ServerScript
+$baseCommand = '"{0}" "{1}" "%V\."' -f $pythonExe, $ServerScript
 $icon = '"{0}",0' -f $pythonExe
 
-$verbKeys = @(
-    'HKCU:\Software\Classes\Directory\shell\OpenInHttp',
-    'HKCU:\Software\Classes\Directory\Background\shell\OpenInHttp',
-    'HKCU:\Software\Classes\Drive\shell\OpenInHttp',
-    'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttp'
+$verbEntries = @(
+    @{
+        Key = 'HKCU:\Software\Classes\Directory\shell\OpenInHttp'
+        MenuText = $MenuText
+        Command = $baseCommand
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\Directory\Background\shell\OpenInHttp'
+        MenuText = $MenuText
+        Command = $baseCommand
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\Drive\shell\OpenInHttp'
+        MenuText = $MenuText
+        Command = $baseCommand
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttp'
+        MenuText = $MenuText
+        Command = $baseCommand
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\Directory\shell\OpenInHttpShared'
+        MenuText = $SharedMenuText
+        Command = "$baseCommand --host 0.0.0.0"
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\Directory\Background\shell\OpenInHttpShared'
+        MenuText = $SharedMenuText
+        Command = "$baseCommand --host 0.0.0.0"
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\Drive\shell\OpenInHttpShared'
+        MenuText = $SharedMenuText
+        Command = "$baseCommand --host 0.0.0.0"
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttpShared'
+        MenuText = $SharedMenuText
+        Command = "$baseCommand --host 0.0.0.0"
+    }
 )
 
 if ($DryRun) {
     Write-Host '[DryRun] 将写入以下注册表项：' -ForegroundColor Yellow
-    foreach ($key in $verbKeys) {
-        Write-Host "  $key"
+    foreach ($entry in $verbEntries) {
+        Write-Host "  $($entry.Key)"
+        Write-Host "    菜单: $($entry.MenuText)"
+        Write-Host "    命令: $($entry.Command)"
     }
-    Write-Host "  默认值: $MenuText"
-    Write-Host "  Icon:   $icon"
-    Write-Host "  命令:   $command"
+    Write-Host "  Icon: $icon"
     Write-Host ''
     Write-Host '未做任何修改。' -ForegroundColor Yellow
     return
 }
 
-foreach ($key in $verbKeys) {
+foreach ($entry in $verbEntries) {
+    $key = $entry.Key
     New-Item -Path $key -Force | Out-Null
-    Set-Item -Path $key -Value $MenuText
+    Set-Item -Path $key -Value $entry.MenuText
     New-ItemProperty -Path $key -Name 'Icon' -Value $icon -PropertyType String -Force | Out-Null
     New-ItemProperty -Path $key -Name 'NoWorkingDirectory' -Value ([string]::Empty) -PropertyType String -Force | Out-Null
     New-ItemProperty -Path $key -Name 'Position' -Value 'Top' -PropertyType String -Force | Out-Null
 
     New-Item -Path "$key\command" -Force | Out-Null
-    Set-Item -Path "$key\command" -Value $command
+    Set-Item -Path "$key\command" -Value $entry.Command
 }
 
 Write-Host '安装完成。' -ForegroundColor Green
-Write-Host "已添加右键菜单：“$MenuText”"
+Write-Host "已添加右键菜单：“$MenuText”和“$SharedMenuText”"
 Write-Host '可在以下位置使用：文件夹空白处、文件夹、驱动器、桌面空白处。'
+Write-Host '“open in http shared”监听 0.0.0.0，无登录验证，请仅在可信网络中使用。'
 Write-Host 'Windows 11：若第一层菜单中看不到，请点“显示更多选项”或按 Shift+F10。'
 Write-Host '卸载：运行 uninstall.cmd'

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     移除 install.ps1 添加的右键菜单。
 #>
@@ -11,7 +11,11 @@ $verbKeys = @(
     'HKCU:\Software\Classes\Directory\shell\OpenInHttp',
     'HKCU:\Software\Classes\Directory\Background\shell\OpenInHttp',
     'HKCU:\Software\Classes\Drive\shell\OpenInHttp',
-    'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttp'
+    'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttp',
+    'HKCU:\Software\Classes\Directory\shell\OpenInHttpShared',
+    'HKCU:\Software\Classes\Directory\Background\shell\OpenInHttpShared',
+    'HKCU:\Software\Classes\Drive\shell\OpenInHttpShared',
+    'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttpShared'
 )
 
 $removed = 0
