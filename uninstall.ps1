@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
     移除 install.ps1 添加的右键菜单。
 #>

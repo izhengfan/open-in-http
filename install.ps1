@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
     为当前用户添加资源管理器右键菜单：Open in http 和 open in http shared
 
