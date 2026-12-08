@@ -17,6 +17,7 @@ import html
 import json
 import os
 import shutil
+import socket
 import sys
 import threading
 import time
@@ -1103,6 +1104,26 @@ def _default_port() -> int:
     return port if 0 <= port <= 65535 else DEFAULT_PORT
 
 
+def _lan_ip() -> str | None:
+    """Best-effort IPv4 address that other LAN devices can reach."""
+    try:
+        # A UDP connect only asks the OS for a route, so nothing is sent.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            ip = sock.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    try:
+        ip = socket.gethostbyname(socket.gethostname())
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    return None
+
+
 def _set_console_title(title: str) -> None:
     if os.name != "nt":
         return
@@ -1194,6 +1215,10 @@ def main(argv=None) -> int:
     print(f"  {APP_NAME}")
     print(f"  文件夹: {folder}")
     print(f"  地址:   {url}")
+    if host in ("0.0.0.0", "", "::"):
+        shared_ip = _lan_ip()
+        if shared_ip:
+            print(f"  共享地址: http://{shared_ip}:{port}/")
     print("-" * 60)
     print("  浏览器会自动打开；关闭本窗口即可停止服务。")
     print("  按 Ctrl+C 也可以停止。")
