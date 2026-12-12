@@ -18,10 +18,58 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$IsZh = [System.Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'zh'
+$T = if ($IsZh) {
+    @{
+        MissingScript = '找不到 open_in_http.py：{0}'
+        MissingPython = @"
+未找到可用的 Python 3.7 及以上版本。
+请先安装 Python：https://www.python.org/downloads/
+或指定路径：install.cmd -PythonPath "C:\path\to\python.exe"
+"@
+        LabelPython   = 'Python: '
+        LabelVersion  = '版本:   '
+        LabelScript   = '脚本:   '
+        DryRunHeader  = '[DryRun] 将写入以下注册表项：'
+        DryRunMenu    = '    菜单: '
+        DryRunCommand = '    命令: '
+        DryRunNone    = '未做任何修改。'
+        DoneTitle     = '安装完成。'
+        DoneAdded     = '已添加右键菜单：“{0}”和“{1}”'
+        DoneLocations = '可在以下位置使用：文件夹空白处、文件夹、驱动器、桌面空白处。'
+        DoneShared    = '“open in http shared”监听 0.0.0.0，无登录验证，请仅在可信网络中使用。'
+        DoneWin11     = 'Windows 11：若第一层菜单中看不到，请点“显示更多选项”或按 Shift+F10。'
+        DoneUninstall = '卸载：运行 uninstall.cmd'
+    }
+}
+else {
+    @{
+        MissingScript = 'Cannot find open_in_http.py: {0}'
+        MissingPython = @"
+No usable Python 3.7+ installation was found.
+Install Python from https://www.python.org/downloads/
+Or specify a path: install.cmd -PythonPath "C:\path\to\python.exe"
+"@
+        LabelPython   = 'Python:  '
+        LabelVersion  = 'Version: '
+        LabelScript   = 'Script:  '
+        DryRunHeader  = '[DryRun] The following registry entries would be written:'
+        DryRunMenu    = '    Menu:    '
+        DryRunCommand = '    Command: '
+        DryRunNone    = 'No changes were made.'
+        DoneTitle     = 'Installation complete.'
+        DoneAdded     = 'Added context menu entries: "{0}" and "{1}"'
+        DoneLocations = 'Available on: folder background, folders, drives, and desktop background.'
+        DoneShared    = '"open in http shared" listens on 0.0.0.0 without authentication; use on trusted networks only.'
+        DoneWin11     = 'Windows 11: if not shown in the top-level menu, click "Show more options" or press Shift+F10.'
+        DoneUninstall = 'Uninstall: run uninstall.cmd'
+    }
+}
+
 $ScriptDir = $PSScriptRoot
 $ServerScript = Join-Path $ScriptDir 'open_in_http.py'
 if (-not (Test-Path -LiteralPath $ServerScript -PathType Leaf)) {
-    throw "找不到 open_in_http.py：$ServerScript"
+    throw ($T.MissingScript -f $ServerScript)
 }
 $ServerScript = (Resolve-Path -LiteralPath $ServerScript).Path
 
@@ -131,17 +179,13 @@ function Find-Python {
 
 $pythonExe = Find-Python
 if (-not $pythonExe) {
-    throw @"
-未找到可用的 Python 3.7 及以上版本。
-请先安装 Python：https://www.python.org/downloads/
-或指定路径：install.cmd -PythonPath "C:\path\to\python.exe"
-"@
+    throw $T.MissingPython
 }
 
 $pythonVersion = (& $pythonExe --version 2>&1 | Out-String).Trim()
-Write-Host "Python: $pythonExe"
-Write-Host "版本:   $pythonVersion"
-Write-Host "脚本:   $ServerScript"
+Write-Host "$($T.LabelPython)$pythonExe"
+Write-Host "$($T.LabelVersion)$pythonVersion"
+Write-Host "$($T.LabelScript)$ServerScript"
 Write-Host ''
 
 # "%V\." 里的 "\.", 是为了避免驱动器根目录（如 D:\）的结尾反斜杠
@@ -193,15 +237,15 @@ $verbEntries = @(
 )
 
 if ($DryRun) {
-    Write-Host '[DryRun] 将写入以下注册表项：' -ForegroundColor Yellow
+    Write-Host $T.DryRunHeader -ForegroundColor Yellow
     foreach ($entry in $verbEntries) {
         Write-Host "  $($entry.Key)"
-        Write-Host "    菜单: $($entry.MenuText)"
-        Write-Host "    命令: $($entry.Command)"
+        Write-Host "$($T.DryRunMenu)$($entry.MenuText)"
+        Write-Host "$($T.DryRunCommand)$($entry.Command)"
     }
     Write-Host "  Icon: $icon"
     Write-Host ''
-    Write-Host '未做任何修改。' -ForegroundColor Yellow
+    Write-Host $T.DryRunNone -ForegroundColor Yellow
     return
 }
 
@@ -217,9 +261,9 @@ foreach ($entry in $verbEntries) {
     Set-Item -Path "$key\command" -Value $entry.Command
 }
 
-Write-Host '安装完成。' -ForegroundColor Green
-Write-Host "已添加右键菜单：“$MenuText”和“$SharedMenuText”"
-Write-Host '可在以下位置使用：文件夹空白处、文件夹、驱动器、桌面空白处。'
-Write-Host '“open in http shared”监听 0.0.0.0，无登录验证，请仅在可信网络中使用。'
-Write-Host 'Windows 11：若第一层菜单中看不到，请点“显示更多选项”或按 Shift+F10。'
-Write-Host '卸载：运行 uninstall.cmd'
+Write-Host $T.DoneTitle -ForegroundColor Green
+Write-Host ($T.DoneAdded -f $MenuText, $SharedMenuText)
+Write-Host $T.DoneLocations
+Write-Host $T.DoneShared
+Write-Host $T.DoneWin11
+Write-Host $T.DoneUninstall

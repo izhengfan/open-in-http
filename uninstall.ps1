@@ -6,6 +6,21 @@
 param()
 
 $ErrorActionPreference = 'Stop'
+$IsZh = [System.Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'zh'
+$T = if ($IsZh) {
+    @{
+        Removed  = '已删除 {0}'
+        NotFound = '没有找到已安装的菜单项。'
+        Done     = '卸载完成。'
+    }
+}
+else {
+    @{
+        Removed  = 'Removed {0}'
+        NotFound = 'No installed menu entries were found.'
+        Done     = 'Uninstall complete.'
+    }
+}
 
 $verbKeys = @(
     'HKCU:\Software\Classes\Directory\shell\OpenInHttp',
@@ -22,14 +37,14 @@ $removed = 0
 foreach ($key in $verbKeys) {
     if (Test-Path -Path $key) {
         Remove-Item -Path $key -Recurse -Force
-        Write-Host "已删除 $key"
+        Write-Host ($T.Removed -f $key)
         $removed++
     }
 }
 
 if ($removed -eq 0) {
-    Write-Host '没有找到已安装的菜单项。' -ForegroundColor Yellow
+    Write-Host $T.NotFound -ForegroundColor Yellow
 }
 else {
-    Write-Host '卸载完成。' -ForegroundColor Green
+    Write-Host $T.Done -ForegroundColor Green
 }

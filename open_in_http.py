@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import locale
 import os
+import re
 import shutil
 import socket
 import sys
@@ -32,6 +34,163 @@ APP_NAME = "Open in http"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 PORT_ATTEMPTS = 50
+
+
+def _locale_base(raw: str) -> str:
+    """Return the normalized locale prefix before any '.' or '@'."""
+    return raw.split(".", 1)[0].split("@", 1)[0].strip().lower()
+
+
+def _detect_language() -> str:
+    """Return 'zh' when the OS UI language is Chinese, otherwise 'en'."""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            get_ui_lang = ctypes.windll.kernel32.GetUserDefaultUILanguage
+            get_ui_lang.restype = ctypes.c_uint16
+            lang_id = get_ui_lang()
+            if lang_id:
+                return "zh" if (lang_id & 0x3FF) == 0x04 else "en"
+        except Exception:
+            pass
+
+    effective = ""
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        val = os.environ.get(var, "").strip()
+        if val:
+            effective = val
+            break
+
+    if effective:
+        base = _locale_base(effective)
+        if not base or base in ("c", "posix"):
+            return "en"
+        for segment in os.environ.get("LANGUAGE", "").split(":"):
+            seg_base = _locale_base(segment)
+            if not seg_base:
+                continue
+            if seg_base in ("c", "posix"):
+                return "en"
+            return "zh" if seg_base.startswith("zh") else "en"
+        return "zh" if base.startswith("zh") else "en"
+
+    try:
+        loc = locale.getlocale()[0]
+    except Exception:
+        loc = None
+    if loc and (loc.lower().startswith("zh") or "chinese" in loc.lower()):
+        return "zh"
+    return "en"
+
+
+TRANSLATIONS = {
+    "zh": {
+        "html_lang": "zh-CN",
+        "zip_current_title": "把当前目录打包为 zip 下载",
+        "zip_current_label": "下载当前目录 ZIP",
+        "tree_toggle_title": "显示或隐藏左侧文件树",
+        "tree_toggle_label": "☰ 文件树",
+        "filter_placeholder": "筛选当前目录…",
+        "toolbar_hint": "按 / 聚焦 · Esc 清空 · 点击表头排序",
+        "sidebar_head": "文件夹",
+        "tree_aria_label": "文件夹树",
+        "sort_title": "点击切换排序",
+        "col_name": "名称",
+        "col_type": "类型",
+        "col_size": "大小",
+        "col_mtime": "修改时间",
+        "col_dl": "下载",
+        "parent_dir": "上一级",
+        "zip_btn_title": "打包下载为 zip",
+        "type_folder": "文件夹",
+        "dl_btn_title": "下载",
+        "dl_btn_label": "下载",
+        "type_ext_file": "{ext} 文件",
+        "type_file": "文件",
+        "empty_folder": "此文件夹为空",
+        "footer_one": "共 {count} 个项目 · 关闭服务器窗口即可停止服务",
+        "footer_many": "共 {count} 个项目 · 关闭服务器窗口即可停止服务",
+        "js_hide_tree": "隐藏文件树",
+        "js_show_tree": "显示文件树",
+        "js_expand_dir": "展开子文件夹",
+        "js_collapse_dir": "折叠子文件夹",
+        "js_loading": "加载中…",
+        "js_no_subdirs": "（无子文件夹）",
+        "js_load_failed": "加载失败",
+        "browser_open_failed": "未能自动打开浏览器，请手动访问：{url}",
+        "err_prefix": "[错误]",
+        "press_enter_exit": "按回车键退出…",
+        "cli_desc": "用本地 HTTP 服务在浏览器里浏览和下载文件夹内容。",
+        "cli_folder_help": "要打开的文件夹（默认：当前目录）",
+        "cli_host_help": "监听地址，默认 127.0.0.1；设为 0.0.0.0 可供局域网访问",
+        "cli_port_help": "监听端口，默认 8000；被占用时会自动顺延",
+        "cli_no_browser_help": "不自动打开浏览器",
+        "err_port_range": "端口必须在 0-65535 之间",
+        "err_folder_missing": "文件夹不存在或不可访问：{folder}",
+        "err_server_start": "无法启动 HTTP 服务（{host}:{port}）：{exc}",
+        "banner_folder": "  文件夹: {folder}",
+        "banner_url": "  地址:   {url}",
+        "banner_shared_url": "  共享地址: {shared_url}",
+        "banner_hint_1": "  浏览器会自动打开；关闭本窗口即可停止服务。",
+        "banner_hint_2": "  按 Ctrl+C 也可以停止。",
+        "stopping_server": "\n正在停止服务…",
+    },
+    "en": {
+        "html_lang": "en",
+        "zip_current_title": "Download current folder as a ZIP archive",
+        "zip_current_label": "Download Folder ZIP",
+        "tree_toggle_title": "Show or hide the folder tree sidebar",
+        "tree_toggle_label": "☰ Folder Tree",
+        "filter_placeholder": "Filter current folder…",
+        "toolbar_hint": "Press / to focus · Esc to clear · Click headers to sort",
+        "sidebar_head": "Folders",
+        "tree_aria_label": "Folder tree",
+        "sort_title": "Click to sort",
+        "col_name": "Name",
+        "col_type": "Type",
+        "col_size": "Size",
+        "col_mtime": "Modified",
+        "col_dl": "Download",
+        "parent_dir": "Parent directory",
+        "zip_btn_title": "Download as ZIP",
+        "type_folder": "Folder",
+        "dl_btn_title": "Download",
+        "dl_btn_label": "Download",
+        "type_ext_file": "{ext} file",
+        "type_file": "File",
+        "empty_folder": "This folder is empty",
+        "footer_one": "{count} item · Close the server window to stop",
+        "footer_many": "{count} items · Close the server window to stop",
+        "js_hide_tree": "Hide folder tree",
+        "js_show_tree": "Show folder tree",
+        "js_expand_dir": "Expand subfolder",
+        "js_collapse_dir": "Collapse subfolder",
+        "js_loading": "Loading…",
+        "js_no_subdirs": "(No subfolders)",
+        "js_load_failed": "Failed to load",
+        "browser_open_failed": "Could not open browser automatically. Open manually: {url}",
+        "err_prefix": "[Error]",
+        "press_enter_exit": "Press Enter to exit…",
+        "cli_desc": "Browse and download a folder in your browser via a local HTTP server.",
+        "cli_folder_help": "Folder to serve (default: current directory)",
+        "cli_host_help": "Host to bind (default: 127.0.0.1; use 0.0.0.0 for LAN access)",
+        "cli_port_help": "Port to listen on (default: 8000; increments automatically if busy)",
+        "cli_no_browser_help": "Do not open the browser automatically",
+        "err_port_range": "Port must be between 0 and 65535",
+        "err_folder_missing": "Folder does not exist or is not accessible: {folder}",
+        "err_server_start": "Failed to start HTTP server ({host}:{port}): {exc}",
+        "banner_folder": "  Folder: {folder}",
+        "banner_url": "  URL:    {url}",
+        "banner_shared_url": "  Shared URL: {shared_url}",
+        "banner_hint_1": "  The browser will open automatically; close this window to stop.",
+        "banner_hint_2": "  You can also press Ctrl+C to stop.",
+        "stopping_server": "\nStopping server…",
+    },
+}
+
+LANG = _detect_language()
+TEXT = TRANSLATIONS[LANG]
 
 # ZIP speed trade-off: compress small, compressible files at the fastest
 # deflate level; store large files and already-compressed formats as-is.
@@ -264,7 +423,7 @@ td.mtime, th.mtime {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-td.dl, th.dl { width: 88px; text-align: center; }
+td.dl, th.dl { width: 88px; text-align: center; white-space: nowrap; }
 td.name { overflow-wrap: anywhere; }
 td.name .ico { display: inline-block; width: 24px; color: var(--muted); }
 td.name a { color: var(--text); text-decoration: none; }
@@ -305,7 +464,7 @@ footer { padding: 0 32px 24px; color: var(--muted); font-size: 12px; }
 """
 
 PAGE_TEMPLATE = """<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="__HTML_LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -319,29 +478,29 @@ __STYLE__
 <header>
   <div class="header-row">
     <div class="crumbs">__CRUMBS__</div>
-    <a class="btn zip-current" href="__CURRENT_ZIP__" title="把当前目录打包为 zip 下载">下载当前目录 ZIP</a>
+    <a class="btn zip-current" href="__CURRENT_ZIP__" title="__ZIP_CURRENT_TITLE__">__ZIP_CURRENT_LABEL__</a>
   </div>
   <div class="meta">__META__</div>
 </header>
 <div class="toolbar">
-  <button id="tree-toggle" class="tree-toggle-btn" type="button" aria-expanded="true" title="显示或隐藏左侧文件树">☰ 文件树</button>
-  <input id="filter" type="search" placeholder="筛选当前目录…" autocomplete="off" spellcheck="false">
-  <span class="hint">按 / 聚焦 · Esc 清空 · 点击表头排序</span>
+  <button id="tree-toggle" class="tree-toggle-btn" type="button" aria-expanded="true" title="__TREE_TOGGLE_TITLE__">__TREE_TOGGLE_LABEL__</button>
+  <input id="filter" type="search" placeholder="__FILTER_PLACEHOLDER__" autocomplete="off" spellcheck="false">
+  <span class="hint">__TOOLBAR_HINT__</span>
 </div>
 <div class="layout" id="layout">
 <aside class="sidebar" id="sidebar" data-root-label="__ROOT_LABEL__" data-current-path="__CURRENT_PATH__">
-  <div class="sidebar-head">文件夹</div>
-  <div class="tree" id="tree" role="tree" aria-label="文件夹树"></div>
+  <div class="sidebar-head">__SIDEBAR_HEAD__</div>
+  <div class="tree" id="tree" role="tree" aria-label="__TREE_ARIA_LABEL__"></div>
 </aside>
 <main>
 <table>
 <thead>
 <tr>
-  <th class="name" data-sort="name" aria-sort="ascending"><button type="button" class="sort" title="点击切换排序">名称<span class="arrow" aria-hidden="true"></span></button></th>
-  <th class="type" data-sort="type" aria-sort="none"><button type="button" class="sort" title="点击切换排序">类型<span class="arrow" aria-hidden="true"></span></button></th>
-  <th class="size" data-sort="size" aria-sort="none"><button type="button" class="sort" title="点击切换排序">大小<span class="arrow" aria-hidden="true"></span></button></th>
-  <th class="mtime" data-sort="mtime" aria-sort="none"><button type="button" class="sort" title="点击切换排序">修改时间<span class="arrow" aria-hidden="true"></span></button></th>
-  <th class="dl">下载</th>
+  <th class="name" data-sort="name" aria-sort="ascending"><button type="button" class="sort" title="__SORT_TITLE__">__COL_NAME__<span class="arrow" aria-hidden="true"></span></button></th>
+  <th class="type" data-sort="type" aria-sort="none"><button type="button" class="sort" title="__SORT_TITLE__">__COL_TYPE__<span class="arrow" aria-hidden="true"></span></button></th>
+  <th class="size" data-sort="size" aria-sort="none"><button type="button" class="sort" title="__SORT_TITLE__">__COL_SIZE__<span class="arrow" aria-hidden="true"></span></button></th>
+  <th class="mtime" data-sort="mtime" aria-sort="none"><button type="button" class="sort" title="__SORT_TITLE__">__COL_MTIME__<span class="arrow" aria-hidden="true"></span></button></th>
+  <th class="dl">__COL_DL__</th>
 </tr>
 </thead>
 <tbody>
@@ -459,6 +618,7 @@ __ROWS__
 </script>
 <script>
 (() => {
+  const I18N = __JS_I18N__;
   const layout = document.getElementById('layout');
   const sidebar = document.getElementById('sidebar');
   const tree = document.getElementById('tree');
@@ -473,7 +633,7 @@ __ROWS__
     layout.classList.toggle('tree-open', visible);
     treeToggle.classList.toggle('is-active', visible);
     treeToggle.setAttribute('aria-expanded', String(visible));
-    treeToggle.setAttribute('aria-label', visible ? '隐藏文件树' : '显示文件树');
+    treeToggle.setAttribute('aria-label', visible ? I18N.hideTree : I18N.showTree);
     if (persist) {
       try {
         localStorage.setItem(treeStorageKey, visible ? '1' : '0');
@@ -510,7 +670,7 @@ __ROWS__
     toggleButton.type = 'button';
     toggleButton.className = 'tree-toggle';
     toggleButton.textContent = '▸';
-    toggleButton.setAttribute('aria-label', '展开子文件夹');
+    toggleButton.setAttribute('aria-label', I18N.expandDir);
     toggleButton.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -552,7 +712,7 @@ __ROWS__
     const children = node.querySelector('.tree-children');
     const loadingNote = document.createElement('div');
     loadingNote.className = 'tree-note';
-    loadingNote.textContent = '加载中…';
+    loadingNote.textContent = I18N.loading;
     children.replaceChildren(loadingNote);
 
     node._loadPromise = (async () => {
@@ -564,7 +724,7 @@ __ROWS__
           node.classList.add('leaf');
           const emptyNote = document.createElement('div');
           emptyNote.className = 'tree-note';
-          emptyNote.textContent = '（无子文件夹）';
+          emptyNote.textContent = I18N.noSubdirs;
           children.appendChild(emptyNote);
         } else {
           for (const item of data.dirs) {
@@ -576,7 +736,7 @@ __ROWS__
         loadingNote.remove();
         const errorNote = document.createElement('div');
         errorNote.className = 'tree-note error';
-        errorNote.textContent = '加载失败';
+        errorNote.textContent = I18N.loadFailed;
         children.appendChild(errorNote);
       } finally {
         delete node._loadPromise;
@@ -593,7 +753,7 @@ __ROWS__
     if (children) children.hidden = !expanded;
     const toggleButton = node.querySelector('.tree-toggle');
     if (toggleButton) {
-      toggleButton.setAttribute('aria-label', expanded ? '折叠子文件夹' : '展开子文件夹');
+      toggleButton.setAttribute('aria-label', expanded ? I18N.collapseDir : I18N.expandDir);
     }
   }
 
@@ -725,7 +885,7 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
         if os.path.abspath(path) != self.root:
             rows.append(
                 '<tr class="parent" data-parent="1"><td class="name"><span class="ico">⬆</span>'
-                '<a href="../">上一级</a></td>'
+                f'<a href="../">{html.escape(TEXT["parent_dir"])}</a></td>'
                 '<td class="type">—</td>'
                 '<td class="size">—</td><td class="mtime">—</td><td class="dl"></td></tr>'
             )
@@ -749,21 +909,30 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
                 size_text = "—"
                 child_rel = f"{current_path}/{entry.name}" if current_path else entry.name
                 download = (
-                    '<a class="btn" href="%s" title="打包下载为 zip">ZIP</a>'
-                    % html.escape(self._zip_url(child_rel), quote=True)
+                    '<a class="btn" href="%s" title="%s">ZIP</a>'
+                    % (
+                        html.escape(self._zip_url(child_rel), quote=True),
+                        html.escape(TEXT["zip_btn_title"], quote=True),
+                    )
                 )
-                type_key, type_text = "", "文件夹"
+                type_key, type_text = "", TEXT["type_folder"]
             else:
                 icon = "🔗" if is_link else "📄"
                 size_text = human_size(size)
                 download = (
-                    '<a class="btn" href="%s?download=1" title="下载">下载</a>'
-                    % html.escape(href, quote=True)
+                    '<a class="btn" href="%s?download=1" title="%s">%s</a>'
+                    % (
+                        html.escape(href, quote=True),
+                        html.escape(TEXT["dl_btn_title"], quote=True),
+                        html.escape(TEXT["dl_btn_label"]),
+                    )
                 )
                 if ext:
-                    type_key, type_text = ext.casefold(), f"{ext.upper()} 文件"
+                    type_key, type_text = ext.casefold(), TEXT["type_ext_file"].format(
+                        ext=ext.upper()
+                    )
                 else:
-                    type_key, type_text = "", "文件"
+                    type_key, type_text = "", TEXT["type_file"]
 
             rows.append(
                 '<tr data-name="{name}" data-dir="{is_dir}" data-type="{type_key}" '
@@ -791,25 +960,58 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             )
 
         if not entries:
-            rows.append('<tr><td class="empty" colspan="5">此文件夹为空</td></tr>')
+            rows.append(
+                f'<tr><td class="empty" colspan="5">{html.escape(TEXT["empty_folder"])}</td></tr>'
+            )
 
         root_name = os.path.basename(self.root.rstrip("\\/")) or self.root
         title = f"{root_name} - {APP_NAME}"
         crumbs = self._breadcrumbs(path)
         meta = html.escape(os.path.abspath(path))
-        footer = f"共 {len(entries)} 个项目 · 关闭服务器窗口即可停止服务"
+        footer_key = "footer_one" if len(entries) == 1 else "footer_many"
+        footer = html.escape(TEXT[footer_key].format(count=len(entries)))
+        js_i18n = json.dumps(
+            {
+                "hideTree": TEXT["js_hide_tree"],
+                "showTree": TEXT["js_show_tree"],
+                "expandDir": TEXT["js_expand_dir"],
+                "collapseDir": TEXT["js_collapse_dir"],
+                "loading": TEXT["js_loading"],
+                "noSubdirs": TEXT["js_no_subdirs"],
+                "loadFailed": TEXT["js_load_failed"],
+            },
+            ensure_ascii=False,
+        ).replace("</", "<\\/")
 
-        page = (
-            PAGE_TEMPLATE.replace("__TITLE__", html.escape(title))
-            .replace("__STYLE__", STYLE)
-            .replace("__CRUMBS__", crumbs)
-            .replace("__META__", meta)
-            .replace("__ROOT_LABEL__", html.escape(root_name, quote=True))
-            .replace("__CURRENT_PATH__", html.escape(current_path, quote=True))
-            .replace("__CURRENT_ZIP__", html.escape(self._zip_url(current_path), quote=True))
-            .replace("__ROWS__", "\n".join(rows))
-            .replace("__FOOTER__", footer)
-        )
+        replacements = {
+            "__HTML_LANG__": html.escape(TEXT["html_lang"], quote=True),
+            "__TITLE__": html.escape(title),
+            "__STYLE__": STYLE,
+            "__CRUMBS__": crumbs,
+            "__CURRENT_ZIP__": html.escape(self._zip_url(current_path), quote=True),
+            "__ZIP_CURRENT_TITLE__": html.escape(TEXT["zip_current_title"], quote=True),
+            "__ZIP_CURRENT_LABEL__": html.escape(TEXT["zip_current_label"]),
+            "__META__": meta,
+            "__TREE_TOGGLE_TITLE__": html.escape(TEXT["tree_toggle_title"], quote=True),
+            "__TREE_TOGGLE_LABEL__": html.escape(TEXT["tree_toggle_label"]),
+            "__FILTER_PLACEHOLDER__": html.escape(TEXT["filter_placeholder"], quote=True),
+            "__TOOLBAR_HINT__": html.escape(TEXT["toolbar_hint"]),
+            "__ROOT_LABEL__": html.escape(root_name, quote=True),
+            "__CURRENT_PATH__": html.escape(current_path, quote=True),
+            "__SIDEBAR_HEAD__": html.escape(TEXT["sidebar_head"]),
+            "__TREE_ARIA_LABEL__": html.escape(TEXT["tree_aria_label"], quote=True),
+            "__SORT_TITLE__": html.escape(TEXT["sort_title"], quote=True),
+            "__COL_NAME__": html.escape(TEXT["col_name"]),
+            "__COL_TYPE__": html.escape(TEXT["col_type"]),
+            "__COL_SIZE__": html.escape(TEXT["col_size"]),
+            "__COL_MTIME__": html.escape(TEXT["col_mtime"]),
+            "__COL_DL__": html.escape(TEXT["col_dl"]),
+            "__ROWS__": "\n".join(rows),
+            "__FOOTER__": footer,
+            "__JS_I18N__": js_i18n,
+        }
+        pattern = re.compile("|".join(re.escape(key) for key in replacements))
+        page = pattern.sub(lambda match: replacements[match.group(0)], PAGE_TEMPLATE)
 
         body = page.encode("utf-8", "replace")
         self.send_response(HTTPStatus.OK)
@@ -1143,16 +1345,16 @@ def _open_browser_soon(url: str) -> None:
         except Exception:
             opened = False
         if not opened:
-            print(f"未能自动打开浏览器，请手动访问：{url}", flush=True)
+            print(TEXT["browser_open_failed"].format(url=url), flush=True)
 
     threading.Thread(target=worker, name="open-browser", daemon=True).start()
 
 
 def fail(message: str) -> None:
-    print(f"[错误] {message}", file=sys.stderr, flush=True)
+    print(f"{TEXT['err_prefix']} {message}", file=sys.stderr, flush=True)
     try:
         if sys.stdin and sys.stdin.isatty():
-            input("按回车键退出…")
+            input(TEXT["press_enter_exit"])
     except (EOFError, OSError):
         pass
     raise SystemExit(1)
@@ -1167,44 +1369,44 @@ def main(argv=None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="open_in_http.py",
-        description="用本地 HTTP 服务在浏览器里浏览和下载文件夹内容。",
+        description=TEXT["cli_desc"],
     )
     parser.add_argument(
         "folder",
         nargs="?",
         default=os.getcwd(),
-        help="要打开的文件夹（默认：当前目录）",
+        help=TEXT["cli_folder_help"],
     )
     parser.add_argument(
         "--host",
         default=os.environ.get("OPEN_IN_HTTP_HOST", DEFAULT_HOST),
-        help="监听地址，默认 127.0.0.1；设为 0.0.0.0 可供局域网访问",
+        help=TEXT["cli_host_help"],
     )
     parser.add_argument(
         "--port",
         type=int,
         default=_default_port(),
-        help="监听端口，默认 8000；被占用时会自动顺延",
+        help=TEXT["cli_port_help"],
     )
     parser.add_argument(
         "--no-browser",
         action="store_true",
-        help="不自动打开浏览器",
+        help=TEXT["cli_no_browser_help"],
     )
     args = parser.parse_args(argv)
 
     if not 0 <= args.port <= 65535:
-        fail("端口必须在 0-65535 之间")
+        fail(TEXT["err_port_range"])
 
     folder = os.path.abspath(os.path.expanduser(args.folder))
     if not os.path.isdir(folder):
-        fail(f"文件夹不存在或不可访问：{folder}")
+        fail(TEXT["err_folder_missing"].format(folder=folder))
 
     handler = partial(FolderRequestHandler, directory=folder)
     try:
         httpd = create_server(args.host, args.port, handler)
     except OSError as exc:
-        fail(f"无法启动 HTTP 服务（{args.host}:{args.port}）：{exc}")
+        fail(TEXT["err_server_start"].format(host=args.host, port=args.port, exc=exc))
 
     host, port = httpd.server_address[:2]
     url_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
@@ -1213,15 +1415,15 @@ def main(argv=None) -> int:
     _set_console_title(f"{APP_NAME} - {folder}")
     print("=" * 60)
     print(f"  {APP_NAME}")
-    print(f"  文件夹: {folder}")
-    print(f"  地址:   {url}")
+    print(TEXT["banner_folder"].format(folder=folder))
+    print(TEXT["banner_url"].format(url=url))
     if host in ("0.0.0.0", "", "::"):
         shared_ip = _lan_ip()
         if shared_ip:
-            print(f"  共享地址: http://{shared_ip}:{port}/")
+            print(TEXT["banner_shared_url"].format(shared_url=f"http://{shared_ip}:{port}/"))
     print("-" * 60)
-    print("  浏览器会自动打开；关闭本窗口即可停止服务。")
-    print("  按 Ctrl+C 也可以停止。")
+    print(TEXT["banner_hint_1"])
+    print(TEXT["banner_hint_2"])
     print("=" * 60, flush=True)
 
     if not args.no_browser and os.environ.get("OPEN_IN_HTTP_NO_BROWSER") != "1":
@@ -1230,7 +1432,7 @@ def main(argv=None) -> int:
     try:
         httpd.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
-        print("\n正在停止服务…", flush=True)
+        print(TEXT["stopping_server"], flush=True)
     finally:
         httpd.server_close()
 

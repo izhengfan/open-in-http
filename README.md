@@ -8,6 +8,7 @@
 - 左侧文件夹树可以逐级展开、点击跳转，也可以一键收起。
 - 目录页可以按名称、类型、大小、修改时间排序（文件夹始终在前）。
 - 两个入口：**Open in http** 只监听 `127.0.0.1`（仅本机），**open in http shared** 监听 `0.0.0.0`（局域网可访问）。
+- 自动跟随系统语言：中文系统显示中文界面与控制台提示，其它语言系统显示英文。
 - 控制台窗口就是服务本身：**关闭窗口即停止服务**。
 - 删除注册表项即可卸载，不改系统文件。
 
@@ -184,7 +185,7 @@ Windows 11 的传统注册表菜单默认收在 **显示更多选项** 里，点
 
 `open_in_http.py` 基于标准库 `http.server.ThreadingHTTPServer` + `SimpleHTTPRequestHandler`：
 
-- 重写 `list_directory()` 生成中文目录页（目录优先、大小、修改时间、面包屑、筛选框）；
+- 重写 `list_directory()` 生成目录页（按系统语言自动输出中文或英文，包含目录优先、大小、修改时间、面包屑、筛选框）；
 - 表头排序在浏览器端完成：行上带原始文件名/类型/字节数/时间戳，点击表头即时重排并保存到 `localStorage`，不重新请求页面；
 - 左侧文件树只列文件夹，按需通过 `?tree=1&path=...` 拉取子目录 JSON，避免一次扫描整棵目录树；
 - 通过 `?download=1` 和 `Content-Disposition` 提供强制下载；
@@ -209,10 +210,9 @@ Adds **Open in http**/**open in http shared** entry to the Windows Explorer righ
 - A folder tree in the left sidebar that expands level by level, jumps on click and collapses with a single button.
 - Directory pages sortable by name, type, size and modified time (folders always come first).
 - Two entries: **Open in http** listens on `127.0.0.1` (this machine only), **open in http shared** listens on `0.0.0.0` (reachable from the LAN).
+- Automatic language detection: uses Chinese on Chinese systems and English on all other systems.
 - The console window is the server: **closing it stops the service**.
 - Uninstall by deleting registry keys; no system files are touched.
-
-> Note: the web UI and the console output are in Chinese.
 
 ![right-click menu](screenshot/right-click.png)
 
@@ -247,7 +247,7 @@ Requires Windows and Python 3.7+.
 
 1. Double-click **`install.cmd`**.
 2. The script looks for a usable `python.exe` on `PATH`, through the `py` launcher, in the official installer's registry keys and in common installation folders.
-3. Once it prints "安装完成" (installation complete) you are done; both **Open in http** and **open in http shared** are installed. No administrator rights are needed — only `HKCU` is written.
+3. Once it prints "Installation complete." (or "安装完成。" on Chinese systems) you are done; both **Open in http** and **open in http shared** are installed. No administrator rights are needed — only `HKCU` is written.
 
 If Python cannot be found automatically, or you want to pin a specific interpreter:
 
@@ -272,21 +272,21 @@ A console window opens and shows something like:
 ```text
 ============================================================
   Open in http
-  文件夹: D:\some\folder
-  地址:   http://127.0.0.1:8000/
+  Folder: D:\some\folder
+  URL:    http://127.0.0.1:8000/
 ------------------------------------------------------------
-  浏览器会自动打开；关闭本窗口即可停止服务。
-  按 Ctrl+C 也可以停止。
+  The browser will open automatically; close this window to stop.
+  You can also press Ctrl+C to stop.
 ============================================================
 ```
 
 The browser opens that address automatically:
 
 - Click a folder to go one level deeper;
-- The **file tree** on the left lists folders only (files stay in the table on the right); it expands subfolders, jumps on click, auto-expands and highlights the current directory, and the "☰ 文件树" button at the top collapses or expands the sidebar;
+- The **folder tree** on the left lists folders only (files stay in the table on the right); it expands subfolders, jumps on click, auto-expands and highlights the current directory, and the "☰ Folder Tree" button at the top collapses or expands the sidebar;
 - Click a file name to view it straight in the browser (images, PDFs, text, ...);
-- Click **下载** (Download) on the right of a row to download it as an attachment;
-- Click the **名称 / 类型 / 大小 / 修改时间** (name / type / size / modified) headers to sort, click again to flip the order; folders always come before files, the choice is remembered by the browser, and type groups by extension (TXT, PDF, JPG, ...);
+- Click **Download** on the right of a row to download it as an attachment;
+- Click the **Name / Type / Size / Modified** headers to sort, click again to flip the order; folders always come before files, the choice is remembered by the browser, and type groups by extension (TXT, PDF, JPG, ...);
 - The filter box at the top narrows the current directory; press `/` to focus it and `Esc` to clear it. Filtering survives sorting.
 
 **Close that console window and the server stops.**
@@ -295,21 +295,21 @@ The browser opens that address automatically:
 
 Choosing **open in http shared** opens exactly the same page, but the server binds to `0.0.0.0` so other devices on the same LAN can reach it too.
 
-The console then prints an extra `共享地址` (share address) line under `地址`:
+The console then prints an extra `Shared URL` line under `URL`:
 
 ```text
 ============================================================
   Open in http
-  文件夹: D:\some\folder
-  地址:   http://127.0.0.1:8000/
-  共享地址: http://192.168.1.10:8000/
+  Folder: D:\some\folder
+  URL:    http://127.0.0.1:8000/
+  Shared URL: http://192.168.1.10:8000/
 ------------------------------------------------------------
-  浏览器会自动打开；关闭本窗口即可停止服务。
-  按 Ctrl+C 也可以停止。
+  The browser will open automatically; close this window to stop.
+  You can also press Ctrl+C to stop.
 ============================================================
 ```
 
-- Copy the `共享地址` line to anyone on the same LAN; they paste it into a browser. You can also open it on a phone or tablet.
+- Copy the `Shared URL` line to anyone on the same LAN; they paste it into a browser. You can also open it on a phone or tablet.
 
 > Shared mode has no authentication: anyone on the network can browse and download these folders, so use it on trusted networks only. Close the console window to stop sharing.
 
@@ -373,11 +373,11 @@ The console prints the address; copy it into the browser manually.
 
 **The shared address does not open / other devices cannot connect**
 
-Make sure both devices are on the same LAN. If you dismissed the Windows Firewall prompt on first run, allow Python in the firewall settings. With multiple adapters or a VPN the detected address may be wrong; check `ipconfig` for the LAN IPv4 address and use the same port as the `地址` line.
+Make sure both devices are on the same LAN. If you dismissed the Windows Firewall prompt on first run, allow Python in the firewall settings. With multiple adapters or a VPN the detected address may be wrong; check `ipconfig` for the LAN IPv4 address and use the same port as the `URL` line.
 
 **What is the difference between Download and clicking the file name?**
 
-Clicking the file name lets the browser decide whether to preview or download; the **下载** button forces `Content-Disposition: attachment`, so it always downloads.
+Clicking the file name lets the browser decide whether to preview or download; the **Download** button forces `Content-Disposition: attachment`, so it always downloads.
 
 **Can it do anything besides browsing and downloading?**
 
@@ -387,12 +387,12 @@ No — the server is read-only: no upload, delete or rename.
 
 `open_in_http.py` builds on the standard library's `http.server.ThreadingHTTPServer` + `SimpleHTTPRequestHandler`:
 
-- overrides `list_directory()` to render the Chinese directory page (folders first, sizes, modified times, breadcrumbs, filter box);
+- overrides `list_directory()` to render the directory page (Chinese on Chinese OSes, English otherwise; folders first, sizes, modified times, breadcrumbs, filter box);
 - header sorting happens in the browser: each row carries the raw file name / type / byte size / timestamp, so clicking a header reorders instantly and stores the choice in `localStorage` without reloading the page;
 - the left tree lists folders only and fetches children as JSON on demand via `?tree=1&path=...`, so the whole tree is never scanned at once;
 - forced downloads come from `?download=1` and `Content-Disposition`;
 - the port is tried from `--port` upward, skipping occupied ones;
-- in `0.0.0.0` mode a one-shot UDP route probe finds the LAN IPv4 address for the copyable `共享地址` line (omitted when detection fails);
+- in `0.0.0.0` mode a one-shot UDP route probe finds the LAN IPv4 address for the copyable `Shared URL` line (omitted when detection fails);
 - the browser is opened 0.4 s after startup so it does not race the server;
 - `SO_REUSEADDR` is disabled on Windows so a second instance cannot silently grab the same port.
 
