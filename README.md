@@ -2,12 +2,12 @@
 
 > **English reader?** Jump to the [English README](#english) at the end of this page.
 
-在 Windows 资源管理器右键菜单里加 **Open in http**/**open in http shared**：点一下，就用 Python 自带的 HTTP 服务把当前文件夹发布到浏览器，可以浏览目录、排序、下载文件。
+在 Windows 资源管理器右键菜单中打开文件夹，用 Python 自带的 HTTP 服务在浏览器里浏览目录、排序和下载文件。也可以显式开启上传。
 
 - 只用 Python 标准库，没有第三方依赖。
 - 左侧文件夹树可以逐级展开、点击跳转，也可以一键收起。
 - 目录页可以按名称、类型、大小、修改时间排序（文件夹始终在前）。
-- 两个入口：**Open in http** 只监听 `127.0.0.1`（仅本机），**open in http shared** 监听 `0.0.0.0`（局域网可访问）。
+- **Open in http** 和 **open in http shared** 分别提供本机和局域网只读访问。**Open in http shared + upload** 提供局域网访问和口令保护的上传。
 - 自动跟随系统语言：中文系统显示中文界面与控制台提示，其它语言系统显示英文。
 - 控制台窗口就是服务本身：**关闭窗口即停止服务**。
 - 删除注册表项即可卸载，不改系统文件。
@@ -25,7 +25,7 @@
 | 驱动器上 | 驱动器根目录 |
 | 桌面空白处 | 桌面文件夹 |
 
-表中四个位置都会出现 **Open in http** 和 **open in http shared** 两个菜单项。
+表中四个位置都有 **Open in http**、**open in http shared** 和 **Open in http shared + upload** 三个菜单项。
 
 Windows 11：如果第一层菜单里没有，点 **显示更多选项**，或按 `Shift + F10`。
 
@@ -33,11 +33,11 @@ Windows 11：如果第一层菜单里没有，点 **显示更多选项**，或�
 
 | 文件 | 作用 |
 | --- | --- |
-| `open_in_http.py` | HTTP 服务本体：目录列表、排序、文件下载、自动打开浏览器 |
+| `open_in_http.py` | HTTP 服务本体，提供目录列表、排序、下载、可选上传和自动打开浏览器 |
 | `install.cmd` | 安装入口（双击即可，内部调用 `install.ps1`） |
-| `install.ps1` | 查找 Python、写入当前用户的两套右键菜单注册表项（本机 / 共享） |
+| `install.ps1` | 查找 Python 并为当前用户安装三个右键菜单 |
 | `uninstall.cmd` | 卸载入口（双击即可） |
-| `uninstall.ps1` | 删除两套右键菜单注册表项 |
+| `uninstall.ps1` | 删除三个右键菜单的注册表项 |
 
 ## 安装
 
@@ -45,7 +45,7 @@ Windows 11：如果第一层菜单里没有，点 **显示更多选项**，或�
 
 1. 双击 **`install.cmd`**。
 2. 脚本会自动在 `PATH`、`py` 启动器、Python 官方安装器注册表、常见安装目录里寻找可用的 `python.exe`。
-3. 看到“安装完成”即可使用；脚本会一次装好 **Open in http** 和 **open in http shared** 两个菜单项，不需要管理员权限（只写 `HKCU`）。
+3. 看到“安装完成”后即可使用三个菜单入口。安装只写入 `HKCU`，无需管理员权限。
 
 如果自动找不到 Python，或想指定某个解释器：
 
@@ -111,6 +111,20 @@ install.cmd -DryRun
 
 > 共享模式没有登录验证，同一网络里的人都能浏览和下载这几个目录，请只在可信网络里使用；不分享时关闭控制台窗口即可停止服务。
 
+### 上传文件
+
+选择 **Open in http shared + upload**，将控制台显示的共享地址在电脑或手机浏览器中打开。仅在本机使用时，可以运行：
+
+```bat
+python open_in_http.py "D:\shared" --upload
+```
+
+在浏览器中进入目标目录，点击 **上传文件** 并选择一个或多个文件，也可将文件拖到页面。首次上传时输入控制台显示的上传口令。文件会依次传输，每个文件都显示进度和速度，可取消当前传输。批次结束后目录会自动刷新，失败原因会留在页面。
+
+单个文件上限为 10 GiB，支持空文件。重名文件会被拒绝。上传模式始终显示目录页，HTML、SVG 等主动内容会作为附件下载。口令每次启动时重新生成，刷新页面后需重新输入。
+
+> 浏览和下载无需口令，成功上传的文件也可被其他访问者下载。HTTP 明文传输口令和文件，请仅在可信网络临时使用，结束后关闭控制台。
+
 ## 端口与局域网
 
 默认端口是 `8000`，如果被占用会自动顺延（8001、8002……），无需手动处理。
@@ -136,7 +150,7 @@ python open_in_http.py "D:\some\folder" --host 0.0.0.0
 powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1
 ```
 
-它会删除以下两套、共 8 个注册表项（都在当前用户下，不影响其他用户）：
+它会删除当前用户的以下 12 个注册表项：
 
 ```text
 HKCU\Software\Classes\Directory\shell\OpenInHttp
@@ -147,6 +161,10 @@ HKCU\Software\Classes\Directory\shell\OpenInHttpShared
 HKCU\Software\Classes\Directory\Background\shell\OpenInHttpShared
 HKCU\Software\Classes\Drive\shell\OpenInHttpShared
 HKCU\Software\Classes\DesktopBackground\Shell\OpenInHttpShared
+HKCU\Software\Classes\Directory\shell\OpenInHttpSharedUpload
+HKCU\Software\Classes\Directory\Background\shell\OpenInHttpSharedUpload
+HKCU\Software\Classes\Drive\shell\OpenInHttpSharedUpload
+HKCU\Software\Classes\DesktopBackground\Shell\OpenInHttpSharedUpload
 ```
 
 ## 常见问题
@@ -179,7 +197,7 @@ Windows 11 的传统注册表菜单默认收在 **显示更多选项** 里，点
 
 **只能浏览和下载吗？**
 
-是的，服务是只读的，没有上传、删除、重命名功能。
+**Open in http** 和 **open in http shared** 都是只读入口。选择 **Open in http shared + upload** 或加上 `--upload` 可以上传文件。
 
 ## 实现简述
 
@@ -204,12 +222,12 @@ Windows 11 的传统注册表菜单默认收在 **显示更多选项** 里，点
 
 ### Open in http
 
-Adds **Open in http**/**open in http shared** entry to the Windows Explorer right-click menu. One click serves the current folder over Python's built-in HTTP server so you can browse directories, sort them and download files in your browser.
+Open a folder from the Windows Explorer context menu to browse, sort and download files using Python's built-in HTTP server. Enable uploads when you need to receive files.
 
 - Standard library only — no third-party dependencies.
 - A folder tree in the left sidebar that expands level by level, jumps on click and collapses with a single button.
 - Directory pages sortable by name, type, size and modified time (folders always come first).
-- Two entries: **Open in http** listens on `127.0.0.1` (this machine only), **open in http shared** listens on `0.0.0.0` (reachable from the LAN).
+- **Open in http** and **open in http shared** provide local and LAN read-only access, respectively. **Open in http shared + upload** enables LAN access and token-protected uploads.
 - Automatic language detection: uses Chinese on Chinese systems and English on all other systems.
 - The console window is the server: **closing it stops the service**.
 - Uninstall by deleting registry keys; no system files are touched.
@@ -227,7 +245,7 @@ Adds **Open in http**/**open in http shared** entry to the Windows Explorer righ
 | A drive | The drive's root |
 | Empty desktop | The Desktop folder |
 
-Both **Open in http** and **open in http shared** appear in all four places.
+**Open in http**, **open in http shared**, and **Open in http shared + upload** appear in all four places.
 
 Windows 11: if the entry is not in the first-level menu, click **Show more options** or press `Shift + F10`.
 
@@ -235,11 +253,11 @@ Windows 11: if the entry is not in the first-level menu, click **Show more optio
 
 | File | Purpose |
 | --- | --- |
-| `open_in_http.py` | The HTTP server itself: directory listing, sorting, downloads, opening the browser |
+| `open_in_http.py` | HTTP server with directory listing, sorting, downloads, optional uploads and automatic browser launch |
 | `install.cmd` | Install entry point (double-click; calls `install.ps1`) |
-| `install.ps1` | Finds Python and writes the two per-user context-menu key sets (local / shared) |
+| `install.ps1` | Finds Python and installs the three context-menu entries for the current user |
 | `uninstall.cmd` | Uninstall entry point (double-click) |
-| `uninstall.ps1` | Removes both context-menu key sets |
+| `uninstall.ps1` | Removes the registry keys for all three context-menu entries |
 
 ### Install
 
@@ -247,7 +265,7 @@ Requires Windows and Python 3.7+.
 
 1. Double-click **`install.cmd`**.
 2. The script looks for a usable `python.exe` on `PATH`, through the `py` launcher, in the official installer's registry keys and in common installation folders.
-3. Once it prints "Installation complete." (or "安装完成。" on Chinese systems) you are done; both **Open in http** and **open in http shared** are installed. No administrator rights are needed — only `HKCU` is written.
+3. When the script reports completion, all three entries are ready. The installer writes to `HKCU` and needs no administrator rights.
 
 If Python cannot be found automatically, or you want to pin a specific interpreter:
 
@@ -313,6 +331,20 @@ The console then prints an extra `Shared URL` line under `URL`:
 
 > Shared mode has no authentication: anyone on the network can browse and download these folders, so use it on trusted networks only. Close the console window to stop sharing.
 
+### Upload files
+
+Choose **Open in http shared + upload** and open the shared URL shown in the console on your computer or phone. For local access, run:
+
+```bat
+python open_in_http.py "D:\shared" --upload
+```
+
+Navigate to the destination folder. Click **Upload Files** to select one or more files, or drop files onto the page. Enter the upload token shown in the console when prompted. Files upload one at a time with a progress bar and speed for each transfer. You can cancel the current transfer. The directory refreshes after the batch and any errors stay visible.
+
+Each file can be up to 10 GiB, including empty files. Duplicate names are rejected. Upload mode always shows directory listings and serves active content such as HTML and SVG as attachments. The token changes at each server start and must be reentered after a page reload.
+
+> All visitors can browse and download, including newly uploaded files. HTTP sends the token and files in plaintext. Use temporarily on a trusted network and close the console when finished.
+
 ### Port and LAN access
 
 The default port is `8000`; if it is taken, the server tries 8001, 8002, ... automatically — no manual handling needed.
@@ -338,7 +370,7 @@ Double-click **`uninstall.cmd`**, or run:
 powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1
 ```
 
-It deletes both key sets — eight keys in total (all under the current user, other users are unaffected):
+It removes the following 12 registry keys for the current user:
 
 ```text
 HKCU\Software\Classes\Directory\shell\OpenInHttp
@@ -349,6 +381,10 @@ HKCU\Software\Classes\Directory\shell\OpenInHttpShared
 HKCU\Software\Classes\Directory\Background\shell\OpenInHttpShared
 HKCU\Software\Classes\Drive\shell\OpenInHttpShared
 HKCU\Software\Classes\DesktopBackground\Shell\OpenInHttpShared
+HKCU\Software\Classes\Directory\shell\OpenInHttpSharedUpload
+HKCU\Software\Classes\Directory\Background\shell\OpenInHttpSharedUpload
+HKCU\Software\Classes\Drive\shell\OpenInHttpSharedUpload
+HKCU\Software\Classes\DesktopBackground\Shell\OpenInHttpSharedUpload
 ```
 
 ### FAQ
@@ -381,7 +417,7 @@ Clicking the file name lets the browser decide whether to preview or download; t
 
 **Can it do anything besides browsing and downloading?**
 
-No — the server is read-only: no upload, delete or rename.
+**Open in http** and **open in http shared** are read-only. To upload files, choose **Open in http shared + upload** or start the server with `--upload`.
 
 ### Implementation notes
 

@@ -30,7 +30,11 @@ $verbKeys = @(
     'HKCU:\Software\Classes\Directory\shell\OpenInHttpShared',
     'HKCU:\Software\Classes\Directory\Background\shell\OpenInHttpShared',
     'HKCU:\Software\Classes\Drive\shell\OpenInHttpShared',
-    'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttpShared'
+    'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttpShared',
+    'HKCU:\Software\Classes\Directory\shell\OpenInHttpSharedUpload',
+    'HKCU:\Software\Classes\Directory\Background\shell\OpenInHttpSharedUpload',
+    'HKCU:\Software\Classes\Drive\shell\OpenInHttpSharedUpload',
+    'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttpSharedUpload'
 )
 
 $removed = 0

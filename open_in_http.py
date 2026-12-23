@@ -13,11 +13,13 @@ server.  The page lets you browse the folder and download any file.
 from __future__ import annotations
 
 import argparse
+import errno
 import html
 import json
 import locale
 import os
 import re
+import secrets
 import shutil
 import socket
 import sys
@@ -34,6 +36,17 @@ APP_NAME = "Open in http"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 PORT_ATTEMPTS = 50
+UPLOAD_LIMIT = 10 * 1024 ** 3
+UPLOAD_CHUNK_SIZE = 64 * 1024
+UPLOAD_TIMEOUT = 30
+UPLOAD_TEMP_NAME = re.compile(r"[0-9a-f]{8}\.oih", re.IGNORECASE | re.ASCII)
+WINDOWS_DEVICE_NAME = re.compile(
+    r"CON|PRN|AUX|NUL|CLOCK\$|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", re.IGNORECASE
+)
+INLINE_UPLOAD_MODE_TYPES = {
+    "text/plain", "application/pdf", "image/png", "image/jpeg",
+    "image/gif", "image/webp", "image/avif", "image/bmp", "image/x-icon",
+}
 
 
 def _locale_base(raw: str) -> str:
@@ -126,6 +139,36 @@ TRANSLATIONS = {
         "cli_host_help": "监听地址，默认 127.0.0.1；设为 0.0.0.0 可供局域网访问",
         "cli_port_help": "监听端口，默认 8000；被占用时会自动顺延",
         "cli_no_browser_help": "不自动打开浏览器",
+        "cli_upload_help": "启用口令保护的上传（单文件上限 10 GiB）",
+        "banner_upload_token": "  上传口令: {token}",
+        "banner_upload_warning": "  HTTP 明文传输口令和文件，请仅在可信网络临时使用。",
+        "upload_label": "上传文件",
+        "upload_hint": "可选择多个文件，或将文件拖到页面。",
+        "upload_token_label": "输入控制台显示的上传口令",
+        "upload_start": "开始上传",
+        "upload_cancel": "取消",
+        "upload_messages": {
+            "waiting": "等待上传",
+            "sending": "正在上传",
+            "saving": "等待服务器确认",
+            "cancelled": "已取消",
+            "done": "上传完成",
+            "network": "连接中断或请求失败",
+            "refresh": "目录刷新失败，请手动刷新页面。",
+            "files_only": "请选择文件。暂不支持上传文件夹。",
+            "invalid_request": "上传请求无效",
+            "invalid_path": "目标路径无效",
+            "invalid_name": "文件名无效",
+            "upload_disabled": "服务器未启用上传",
+            "invalid_token": "口令无效，请核对控制台后重试",
+            "directory_not_found": "目标目录不存在",
+            "file_exists": "已有同名文件",
+            "length_required": "请求缺少文件长度",
+            "file_too_large": "文件超过 10 GiB",
+            "insufficient_space": "磁盘空间不足",
+            "upload_interrupted": "文件传输中断",
+            "write_failed": "无法保存文件",
+        },
         "err_port_range": "端口必须在 0-65535 之间",
         "err_folder_missing": "文件夹不存在或不可访问：{folder}",
         "err_server_start": "无法启动 HTTP 服务（{host}:{port}）：{exc}",
@@ -177,6 +220,36 @@ TRANSLATIONS = {
         "cli_host_help": "Host to bind (default: 127.0.0.1; use 0.0.0.0 for LAN access)",
         "cli_port_help": "Port to listen on (default: 8000; increments automatically if busy)",
         "cli_no_browser_help": "Do not open the browser automatically",
+        "cli_upload_help": "Enable token-protected uploads (10 GiB per file)",
+        "banner_upload_token": "  Upload token: {token}",
+        "banner_upload_warning": "  HTTP sends the token and files in plaintext. Use temporarily on trusted networks only.",
+        "upload_label": "Upload Files",
+        "upload_hint": "Select multiple files or drop files onto the page.",
+        "upload_token_label": "Enter the upload token shown in the console",
+        "upload_start": "Start Upload",
+        "upload_cancel": "Cancel",
+        "upload_messages": {
+            "waiting": "Waiting to upload",
+            "sending": "Uploading",
+            "saving": "Waiting for the server",
+            "cancelled": "Cancelled",
+            "done": "Uploaded",
+            "network": "Connection lost or request failed",
+            "refresh": "Could not refresh the directory. Reload the page to try again.",
+            "files_only": "Select files. Folder uploads are unavailable.",
+            "invalid_request": "Invalid upload request",
+            "invalid_path": "Invalid destination path",
+            "invalid_name": "Invalid file name",
+            "upload_disabled": "Uploads are disabled",
+            "invalid_token": "Invalid token. Check the console and try again",
+            "directory_not_found": "Destination directory does not exist",
+            "file_exists": "A file with that name already exists",
+            "length_required": "Request is missing the file size",
+            "file_too_large": "File exceeds 10 GiB",
+            "insufficient_space": "Not enough disk space",
+            "upload_interrupted": "File transfer interrupted",
+            "write_failed": "Could not save the file",
+        },
         "err_port_range": "Port must be between 0 and 65535",
         "err_folder_missing": "Folder does not exist or is not accessible: {folder}",
         "err_server_start": "Failed to start HTTP server ({host}:{port}): {exc}",
@@ -247,6 +320,28 @@ header { padding: 24px 32px 8px; }
   flex-wrap: wrap;
 }
 .zip-current { flex: none; margin-top: 2px; }
+.header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.upload-panel {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.upload-panel form:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.upload-panel input { font: inherit; max-width: 100%; }
+.upload-panel ul { padding-inline-start: 22px; margin: 8px 0 0; }
+.upload-panel progress { width: min(240px, 100%); }
+body.upload-drag main {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+}
 .crumbs { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .crumbs a { color: var(--accent); text-decoration: none; }
 .crumbs a:hover { text-decoration: underline; }
@@ -478,7 +573,10 @@ __STYLE__
 <header>
   <div class="header-row">
     <div class="crumbs">__CRUMBS__</div>
-    <a class="btn zip-current" href="__CURRENT_ZIP__" title="__ZIP_CURRENT_TITLE__">__ZIP_CURRENT_LABEL__</a>
+    <div class="header-actions">
+      <a class="btn zip-current" href="__CURRENT_ZIP__" title="__ZIP_CURRENT_TITLE__">__ZIP_CURRENT_LABEL__</a>
+      __UPLOAD_BUTTON__
+    </div>
   </div>
   <div class="meta">__META__</div>
 </header>
@@ -493,6 +591,7 @@ __STYLE__
   <div class="tree" id="tree" role="tree" aria-label="__TREE_ARIA_LABEL__"></div>
 </aside>
 <main>
+__UPLOAD_PANEL__
 <table>
 <thead>
 <tr>
@@ -516,8 +615,6 @@ __ROWS__
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const tbody = document.querySelector('tbody');
   const input = document.getElementById('filter');
-  const rows = Array.from(tbody.querySelectorAll('tr[data-name]'));
-  const fixedRows = Array.from(tbody.querySelectorAll('tr:not([data-name])'));
   const headers = Array.from(document.querySelectorAll('th[data-sort]'));
   const state = { key: 'name', dir: 'asc' };
 
@@ -556,7 +653,8 @@ __ROWS__
   }
 
   function applySort() {
-    const sorted = rows.slice().sort(compare);
+    const sorted = Array.from(tbody.querySelectorAll('tr[data-name]')).sort(compare);
+    const fixedRows = tbody.querySelectorAll('tr:not([data-name])');
     const fragment = document.createDocumentFragment();
     for (const row of fixedRows) fragment.appendChild(row);
     for (const row of sorted) fragment.appendChild(row);
@@ -597,13 +695,14 @@ __ROWS__
 
   function applyFilter() {
     const q = input.value.trim().toLowerCase();
-    for (const row of rows) {
+    for (const row of tbody.querySelectorAll('tr[data-name]')) {
       row.hidden = Boolean(q) && !(row.dataset.name || '').includes(q);
     }
   }
 
   input.addEventListener('input', applyFilter);
   document.addEventListener('keydown', (event) => {
+    if (event.target instanceof Element && event.target.closest('#upload-panel')) return;
     if (event.key === '/' && document.activeElement !== input) {
       event.preventDefault();
       input.focus();
@@ -611,6 +710,10 @@ __ROWS__
       input.value = '';
       applyFilter();
     }
+  });
+  tbody.addEventListener('listing-refreshed', () => {
+    applySort();
+    applyFilter();
   });
 
   applySort();
@@ -790,8 +893,191 @@ __ROWS__
   reveal(currentPath).catch(() => {});
 })();
 </script>
+__UPLOAD_SCRIPT__
 </body>
 </html>
+"""
+
+UPLOAD_BUTTON = """
+<button class="btn zip-current" id="upload-button" type="button" title="__HINT__">__LABEL__</button>
+<input id="upload-files" type="file" multiple hidden>
+"""
+
+UPLOAD_PANEL = """
+<section class="upload-panel" id="upload-panel" aria-label="__LABEL__" hidden>
+  <form id="upload-auth" autocomplete="off" hidden>
+    <label for="upload-token">__TOKEN_LABEL__</label>
+    <input id="upload-token" type="password" autocomplete="off" required>
+    <button class="btn" type="submit">__START__</button>
+    <button class="btn" id="upload-auth-cancel" type="button">__CANCEL__</button>
+  </form>
+  <div id="upload-progress" hidden>
+    <progress id="upload-meter" max="100" aria-label="__LABEL__"></progress>
+    <span id="upload-speed"></span>
+    <button class="btn" id="upload-cancel" type="button">__CANCEL__</button>
+  </div>
+  <div id="upload-notice" role="status"></div>
+  <ul id="upload-results" aria-live="polite"></ul>
+</section>
+"""
+
+UPLOAD_SCRIPT = """
+<script>
+(() => {
+  const messages = __MESSAGES__;
+  const currentPath = document.getElementById('sidebar').dataset.currentPath;
+  const picker = document.getElementById('upload-files');
+  const panel = document.getElementById('upload-panel');
+  const auth = document.getElementById('upload-auth');
+  const tokenInput = document.getElementById('upload-token');
+  const progress = document.getElementById('upload-progress');
+  const meter = document.getElementById('upload-meter');
+  const speed = document.getElementById('upload-speed');
+  const notice = document.getElementById('upload-notice');
+  const results = document.getElementById('upload-results');
+  const queue = [];
+  let token = '';
+  let running = false;
+  let activeRequest = null;
+
+  document.getElementById('upload-button').addEventListener('click', () => picker.click());
+  picker.addEventListener('change', () => {
+    enqueue(picker.files);
+    picker.value = '';
+  });
+  auth.addEventListener('submit', (event) => {
+    event.preventDefault();
+    token = tokenInput.value.trim();
+    tokenInput.value = '';
+    if (token) runQueue();
+    else tokenInput.focus();
+  });
+  document.getElementById('upload-auth-cancel').addEventListener('click', () => {
+    tokenInput.value = '';
+    auth.hidden = true;
+    for (const item of queue.splice(0)) report(item, 'cancelled');
+  });
+  document.getElementById('upload-cancel').addEventListener('click', () => {
+    if (activeRequest) activeRequest.abort();
+  });
+
+  const isFileDrag = (event) => Array.from(event.dataTransfer.types).includes('Files');
+  document.addEventListener('dragover', (event) => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    document.body.classList.add('upload-drag');
+  });
+  document.addEventListener('dragleave', (event) => {
+    if (!event.relatedTarget) document.body.classList.remove('upload-drag');
+  });
+  document.addEventListener('drop', (event) => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    document.body.classList.remove('upload-drag');
+    const items = Array.from(event.dataTransfer.items || []);
+    const hasDirectory = items.some((item) => {
+      const entry = item.webkitGetAsEntry && item.webkitGetAsEntry();
+      return entry && entry.isDirectory;
+    });
+    if (hasDirectory || !event.dataTransfer.files.length) {
+      panel.hidden = false;
+      notice.textContent = messages.files_only;
+      return;
+    }
+    enqueue(event.dataTransfer.files);
+  });
+
+  function report(item, state) {
+    item.row.textContent = item.file.name + ' · ' + (messages[state] || messages.network);
+  }
+
+  function enqueue(files) {
+    if (!files.length) return;
+    if (!running && !queue.length) results.replaceChildren();
+    notice.textContent = '';
+    panel.hidden = false;
+    for (const file of files) {
+      const row = document.createElement('li');
+      const item = {file, row};
+      report(item, 'waiting');
+      queue.push(item);
+      results.appendChild(row);
+    }
+    runQueue();
+  }
+
+  function upload(file) {
+    return new Promise((resolve) => {
+      const query = new URLSearchParams({upload: '1', path: currentPath, name: file.name});
+      const request = new XMLHttpRequest();
+      activeRequest = request;
+      const started = performance.now();
+      meter.value = 0;
+      speed.textContent = '';
+      request.upload.onprogress = (event) => {
+        const elapsed = Math.max((performance.now() - started) / 1000, 0.001);
+        const rate = event.loaded / elapsed / 1024 ** 2;
+        meter.value = file.size ? 100 * event.loaded / file.size : 100;
+        speed.textContent = meter.value.toFixed(0) + '% · ' + rate.toFixed(1) + ' MiB/s';
+      };
+      request.upload.onload = () => {
+        meter.value = 100;
+        speed.textContent = messages.saving;
+      };
+      request.onload = () => {
+        if (request.status === 201) resolve('done');
+        else resolve(request.response && request.response.error || 'network');
+      };
+      request.onerror = () => resolve('network');
+      request.onabort = () => resolve('cancelled');
+      request.open('POST', '/?' + query);
+      request.responseType = 'json';
+      request.setRequestHeader('X-Upload-Token', token);
+      request.setRequestHeader('Content-Type', 'application/octet-stream');
+      request.send(file);
+    });
+  }
+
+  async function refreshListing() {
+    const response = await fetch(location.pathname, {cache: 'no-store'});
+    if (!response.ok) throw new Error();
+    const updated = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const tbody = document.querySelector('main tbody');
+    tbody.replaceChildren(...updated.querySelector('main tbody').children);
+    document.querySelector('footer').textContent = updated.querySelector('footer').textContent;
+    tbody.dispatchEvent(new Event('listing-refreshed'));
+  }
+
+  async function runQueue() {
+    if (running || !queue.length) return;
+    if (!token) {
+      auth.hidden = false;
+      tokenInput.focus();
+      return;
+    }
+    running = true;
+    auth.hidden = true;
+    progress.hidden = false;
+    while (queue.length && token) {
+      const item = queue.shift();
+      report(item, 'sending');
+      const outcome = await upload(item.file).catch(() => 'network');
+      activeRequest = null;
+      if (outcome === 'invalid_token') token = '';
+      report(item, outcome);
+    }
+    progress.hidden = true;
+    try {
+      await refreshListing();
+    } catch {
+      notice.textContent = messages.refresh;
+    }
+    running = false;
+    if (queue.length) runQueue();
+  }
+})();
+</script>
 """
 
 
@@ -863,15 +1149,181 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
 
     server_version = "OpenInHttp/1.0"
     sys_version = ""
+    _inline_upload_preview = False
 
-    def __init__(self, *args, directory=None, **kwargs):
+    def __init__(self, *args, directory=None, upload_token=None, **kwargs):
         self.root = os.path.abspath(directory or os.getcwd())
+        self.upload_token = upload_token
         super().__init__(*args, directory=self.root, **kwargs)
+
+    @staticmethod
+    def _is_upload_temp(name: str) -> bool:
+        return UPLOAD_TEMP_NAME.fullmatch(name.split(":", 1)[0].rstrip(" .")) is not None
+
+    @staticmethod
+    def _valid_upload_component(name: str) -> bool:
+        return (
+            bool(name)
+            and not name.endswith((" ", "."))
+            and len(name.encode("utf-16-le")) <= 510
+            and not re.search(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]', name)
+            and not WINDOWS_DEVICE_NAME.fullmatch(name.split(".", 1)[0].rstrip(" "))
+        )
+
+    @staticmethod
+    def _real_upload_path(path: str) -> str:
+        if os.name == "nt" and sys.version_info < (3, 8):
+            # realpath did not resolve junctions on Windows before Python 3.8.
+            return os._getfinalpathname(path)
+        return os.path.realpath(path)
+
+    def _upload_target(self, raw_path: str):
+        resolved = self._resolve_relative(raw_path)
+        if resolved is None or (raw_path and raw_path != resolved[0]):
+            return None
+        _, parts, target = resolved
+        if any(not self._valid_upload_component(part) for part in parts):
+            return None
+        if not os.path.isdir(target):
+            raise FileNotFoundError
+        root = self._real_upload_path(self.root).rstrip(os.sep) + os.sep
+        target = self._real_upload_path(target)
+        # Compare the canonical names, including case on case-sensitive NTFS directories.
+        return target if (target.rstrip(os.sep) + os.sep).startswith(root) else None
+
+    def _send_json(self, status, payload) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8", "replace")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        status, payload = self._receive_upload()
+        self.close_connection = True  # Rejected requests may still have an unread body.
+        self._send_json(status, payload)
+
+    def log_message(self, format, *args):
+        if self.upload_token is not None:
+            message = (format % args).replace(self.upload_token, "[redacted]")
+            super().log_message("%s", message)
+        else:
+            super().log_message(format, *args)
+
+    def _receive_upload(self):
+        if self.upload_token is None:
+            return 403, {"error": "upload_disabled"}
+        tokens = self.headers.get_all("X-Upload-Token", [])
+        if len(tokens) != 1 or not secrets.compare_digest(
+            tokens[0].encode("latin-1"), self.upload_token.encode("ascii")
+        ):
+            return 403, {"error": "invalid_token"}
+
+        lengths = self.headers.get_all("Content-Length", [])
+        if "Transfer-Encoding" in self.headers:
+            return 400, {"error": "invalid_request"}
+        if not lengths:
+            return 411, {"error": "length_required"}
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0]):
+            return 400, {"error": "invalid_request"}
+        digits = lengths[0].lstrip("0") or "0"
+        if len(digits) > len(str(UPLOAD_LIMIT)) or int(digits) > UPLOAD_LIMIT:
+            return 413, {"error": "file_too_large"}
+        size = int(digits)
+
+        try:
+            url = urllib.parse.urlsplit(self.path)
+            if re.search(r"%(?![0-9a-fA-F]{2})", url.query):
+                return 400, {"error": "invalid_request"}
+            query = urllib.parse.parse_qs(
+                url.query, keep_blank_values=True, strict_parsing=True, errors="strict"
+            )
+        except ValueError:
+            return 400, {"error": "invalid_request"}
+        if (
+            url.scheme or url.netloc or url.path != "/" or url.fragment
+            or set(query) != {"upload", "path", "name"} or query["upload"] != ["1"]
+            or len(query["path"]) != 1 or len(query["name"]) != 1
+            or self.headers.get_all("Content-Type", []) != ["application/octet-stream"]
+        ):
+            return 400, {"error": "invalid_request"}
+        raw_path, name = query["path"][0], query["name"][0]
+        if not self._valid_upload_component(name) or self._is_upload_temp(name):
+            return 400, {"error": "invalid_name"}
+
+        try:
+            target = self._upload_target(raw_path)
+        except OSError:
+            return 404, {"error": "directory_not_found"}
+        if target is None:
+            return 400, {"error": "invalid_path"}
+
+        destination = os.path.join(target, name)
+        temp_path = None
+        try:
+            if os.path.lexists(destination):
+                return 409, {"error": "file_exists"}
+            if size > shutil.disk_usage(target).free:
+                return 507, {"error": "insufficient_space"}
+
+            # Use an 8.3-compatible name so Windows does not give it a separate
+            # short alias that could bypass the download filter.
+            while temp_path is None:
+                candidate = os.path.join(target, secrets.token_hex(4) + ".oih")
+                try:
+                    file_obj = open(candidate, "xb")
+                except FileExistsError:
+                    continue
+                temp_path = candidate
+
+            received = 0
+            with file_obj:
+                self.connection.settimeout(UPLOAD_TIMEOUT)
+                while received < size:
+                    try:
+                        data = self.rfile.read(min(UPLOAD_CHUNK_SIZE, size - received))
+                    except OSError:
+                        return 400, {"error": "upload_interrupted"}
+                    if not data:
+                        return 400, {"error": "upload_interrupted"}
+                    file_obj.write(data)
+                    received += len(data)
+
+            if self._upload_target(raw_path) != target:
+                return 400, {"error": "invalid_path"}
+            if os.name == "nt":
+                os.rename(temp_path, destination)
+                temp_path = None
+            else:
+                # POSIX rename replaces an existing file. Linking commits atomically
+                # with no replacement and the temporary name is removed below.
+                os.link(temp_path, destination)
+            return 201, {"name": name, "size": received}
+        except FileExistsError:
+            return 409, {"error": "file_exists"}
+        except OSError as exc:
+            if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)) or getattr(
+                exc, "winerror", None
+            ) in (39, 112):
+                return 507, {"error": "insufficient_space"}
+            return 500, {"error": "write_failed"}
+        finally:
+            if temp_path is not None:
+                try:
+                    os.unlink(temp_path)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    self.log_error("could not remove an incomplete upload")
 
     # -- browsing ---------------------------------------------------------
     def list_directory(self, path):
         try:
-            entries = list(os.scandir(path))
+            with os.scandir(path) as iterator:
+                entries = [entry for entry in iterator if not self._is_upload_temp(entry.name)]
         except OSError:
             self.send_error(HTTPStatus.NOT_FOUND, "Directory not found or not readable")
             return None
@@ -983,6 +1435,22 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             ensure_ascii=False,
         ).replace("</", "<\\/")
 
+        upload_button = upload_panel = upload_script = ""
+        if self.upload_token is not None:
+            label = html.escape(TEXT["upload_label"], quote=True)
+            upload_button = (
+                UPLOAD_BUTTON.replace("__LABEL__", label)
+                .replace("__HINT__", html.escape(TEXT["upload_hint"], quote=True))
+            )
+            upload_panel = (
+                UPLOAD_PANEL.replace("__LABEL__", label)
+                .replace("__TOKEN_LABEL__", html.escape(TEXT["upload_token_label"]))
+                .replace("__START__", html.escape(TEXT["upload_start"]))
+                .replace("__CANCEL__", html.escape(TEXT["upload_cancel"]))
+            )
+            messages = json.dumps(TEXT["upload_messages"], ensure_ascii=False).replace("</", "<\\/")
+            upload_script = UPLOAD_SCRIPT.replace("__MESSAGES__", messages)
+
         replacements = {
             "__HTML_LANG__": html.escape(TEXT["html_lang"], quote=True),
             "__TITLE__": html.escape(title),
@@ -1009,6 +1477,9 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             "__ROWS__": "\n".join(rows),
             "__FOOTER__": footer,
             "__JS_I18N__": js_i18n,
+            "__UPLOAD_BUTTON__": upload_button,
+            "__UPLOAD_PANEL__": upload_panel,
+            "__UPLOAD_SCRIPT__": upload_script,
         }
         pattern = re.compile("|".join(re.escape(key) for key in replacements))
         page = pattern.sub(lambda match: replacements[match.group(0)], PAGE_TEMPLATE)
@@ -1019,7 +1490,8 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
         return None
 
     def _breadcrumbs(self, path: str) -> str:
@@ -1119,14 +1591,7 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             "name": os.path.basename(target.rstrip("\\/")) or target,
             "dirs": dirs,
         }
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8", "replace")
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_json(HTTPStatus.OK, payload)
 
     def _send_zip(self, raw_path: str) -> None:
         resolved = self._resolve_relative(raw_path)
@@ -1165,7 +1630,10 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
                 for dirpath, dirnames, filenames in os.walk(
                     target, followlinks=False, onerror=lambda error: None
                 ):
-                    dirnames.sort(key=str.casefold)
+                    dirnames[:] = sorted(
+                        (name for name in dirnames if not self._is_upload_temp(name)),
+                        key=str.casefold,
+                    )
                     filenames.sort(key=str.casefold)
 
                     rel_dir = os.path.relpath(dirpath, target)
@@ -1183,7 +1651,7 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
 
                     for name in filenames:
                         full = os.path.join(dirpath, name)
-                        if os.path.islink(full):
+                        if self._is_upload_temp(name) or os.path.islink(full):
                             continue
                         try:
                             size = os.path.getsize(full)
@@ -1214,6 +1682,29 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             self.log_error("zip streaming failed: %r", exc)
 
     # -- downloads --------------------------------------------------------
+    def send_head(self):
+        url = urllib.parse.urlsplit(self.path)
+        target = self.translate_path(url.path)
+        if self._is_upload_temp(os.path.basename(os.path.normpath(target))):
+            self.send_error(HTTPStatus.NOT_FOUND, "File not found")
+            return None
+        if self.upload_token is not None:
+            if os.path.isdir(target) and url.path.endswith("/"):
+                return self.list_directory(target)
+            if os.path.isfile(target):
+                content_type = self.guess_type(target)
+                if content_type not in INLINE_UPLOAD_MODE_TYPES and not content_type.startswith(
+                    ("audio/", "video/")
+                ):
+                    return self._send_download(target)
+                self._inline_upload_preview = True
+        return super().send_head()
+
+    def end_headers(self):
+        if self._inline_upload_preview:
+            self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(url.query)
@@ -1231,6 +1722,9 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def _send_download(self, path: str) -> None:
+        if self._is_upload_temp(os.path.basename(path)):
+            self.send_error(HTTPStatus.NOT_FOUND, "File not found")
+            return
         try:
             file_obj = open(path, "rb")
         except OSError:
@@ -1247,7 +1741,8 @@ class FolderRequestHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Disposition", self._attachment_header(name))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
-            shutil.copyfileobj(file_obj, self.wfile)
+            if self.command != "HEAD":
+                shutil.copyfileobj(file_obj, self.wfile)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         finally:
@@ -1393,6 +1888,7 @@ def main(argv=None) -> int:
         action="store_true",
         help=TEXT["cli_no_browser_help"],
     )
+    parser.add_argument("--upload", action="store_true", help=TEXT["cli_upload_help"])
     args = parser.parse_args(argv)
 
     if not 0 <= args.port <= 65535:
@@ -1402,7 +1898,8 @@ def main(argv=None) -> int:
     if not os.path.isdir(folder):
         fail(TEXT["err_folder_missing"].format(folder=folder))
 
-    handler = partial(FolderRequestHandler, directory=folder)
+    upload_token = f"{secrets.randbelow(10_000):04d}" if args.upload else None
+    handler = partial(FolderRequestHandler, directory=folder, upload_token=upload_token)
     try:
         httpd = create_server(args.host, args.port, handler)
     except OSError as exc:
@@ -1421,6 +1918,9 @@ def main(argv=None) -> int:
         shared_ip = _lan_ip()
         if shared_ip:
             print(TEXT["banner_shared_url"].format(shared_url=f"http://{shared_ip}:{port}/"))
+    if upload_token is not None:
+        print(TEXT["banner_upload_token"].format(token=upload_token))
+        print(TEXT["banner_upload_warning"])
     print("-" * 60)
     print(TEXT["banner_hint_1"])
     print(TEXT["banner_hint_2"])

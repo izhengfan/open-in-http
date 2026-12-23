@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 <#
-    为当前用户添加资源管理器右键菜单：Open in http 和 open in http shared
+    为当前用户添加 Open in http 的三个资源管理器右键菜单。
 
     用法：
         install.cmd
@@ -14,7 +14,8 @@ param(
     [string]$PythonPath,
     [string]$MenuText = 'Open in http',
     [string]$SharedMenuText = 'open in http shared',
-    [switch]$DryRun
+    [switch]$DryRun,
+    [string]$UploadMenuText = 'Open in http shared + upload'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,9 +36,10 @@ $T = if ($IsZh) {
         DryRunCommand = '    命令: '
         DryRunNone    = '未做任何修改。'
         DoneTitle     = '安装完成。'
-        DoneAdded     = '已添加右键菜单：“{0}”和“{1}”'
+        DoneAdded     = '已添加右键菜单：“{0}”、“{1}”和“{2}”'
         DoneLocations = '可在以下位置使用：文件夹空白处、文件夹、驱动器、桌面空白处。'
         DoneShared    = '“open in http shared”监听 0.0.0.0，无登录验证，请仅在可信网络中使用。'
+        DoneUpload    = '上传入口的口令显示在控制台。HTTP 明文传输口令和文件，请仅在可信网络临时使用。'
         DoneWin11     = 'Windows 11：若第一层菜单中看不到，请点“显示更多选项”或按 Shift+F10。'
         DoneUninstall = '卸载：运行 uninstall.cmd'
     }
@@ -58,9 +60,10 @@ Or specify a path: install.cmd -PythonPath "C:\path\to\python.exe"
         DryRunCommand = '    Command: '
         DryRunNone    = 'No changes were made.'
         DoneTitle     = 'Installation complete.'
-        DoneAdded     = 'Added context menu entries: "{0}" and "{1}"'
+        DoneAdded     = 'Added context menu entries: "{0}", "{1}", and "{2}"'
         DoneLocations = 'Available on: folder background, folders, drives, and desktop background.'
         DoneShared    = '"open in http shared" listens on 0.0.0.0 without authentication; use on trusted networks only.'
+        DoneUpload    = 'The upload entry shows its token in the console. HTTP sends the token and files in plaintext. Use temporarily on trusted networks only.'
         DoneWin11     = 'Windows 11: if not shown in the top-level menu, click "Show more options" or press Shift+F10.'
         DoneUninstall = 'Uninstall: run uninstall.cmd'
     }
@@ -233,6 +236,26 @@ $verbEntries = @(
         Key = 'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttpShared'
         MenuText = $SharedMenuText
         Command = "$baseCommand --host 0.0.0.0"
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\Directory\shell\OpenInHttpSharedUpload'
+        MenuText = $UploadMenuText
+        Command = "$baseCommand --host 0.0.0.0 --upload"
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\Directory\Background\shell\OpenInHttpSharedUpload'
+        MenuText = $UploadMenuText
+        Command = "$baseCommand --host 0.0.0.0 --upload"
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\Drive\shell\OpenInHttpSharedUpload'
+        MenuText = $UploadMenuText
+        Command = "$baseCommand --host 0.0.0.0 --upload"
+    },
+    @{
+        Key = 'HKCU:\Software\Classes\DesktopBackground\Shell\OpenInHttpSharedUpload'
+        MenuText = $UploadMenuText
+        Command = "$baseCommand --host 0.0.0.0 --upload"
     }
 )
 
@@ -262,8 +285,9 @@ foreach ($entry in $verbEntries) {
 }
 
 Write-Host $T.DoneTitle -ForegroundColor Green
-Write-Host ($T.DoneAdded -f $MenuText, $SharedMenuText)
+Write-Host ($T.DoneAdded -f $MenuText, $SharedMenuText, $UploadMenuText)
 Write-Host $T.DoneLocations
 Write-Host $T.DoneShared
+Write-Host $T.DoneUpload
 Write-Host $T.DoneWin11
 Write-Host $T.DoneUninstall
