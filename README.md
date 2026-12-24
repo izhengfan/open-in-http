@@ -7,7 +7,7 @@
 - 只用 Python 标准库，没有第三方依赖。
 - 左侧文件夹树可以逐级展开、点击跳转，也可以一键收起。
 - 目录页可以按名称、类型、大小、修改时间排序（文件夹始终在前）。
-- **Open in http** 和 **open in http shared** 分别提供本机和局域网只读访问。**Open in http shared + upload** 提供局域网访问和口令保护的上传。
+- **Open in http** 和 **Open in http shared** 分别提供本机和局域网只读访问。**Open in http shared + upload** 提供局域网访问和口令保护的上传。
 - 自动跟随系统语言：中文系统显示中文界面与控制台提示，其它语言系统显示英文。
 - 控制台窗口就是服务本身：**关闭窗口即停止服务**。
 - 删除注册表项即可卸载，不改系统文件。
@@ -25,7 +25,7 @@
 | 驱动器上 | 驱动器根目录 |
 | 桌面空白处 | 桌面文件夹 |
 
-表中四个位置都有 **Open in http**、**open in http shared** 和 **Open in http shared + upload** 三个菜单项。
+表中四个位置都有 **Open in http**、**Open in http shared** 和 **Open in http shared + upload** 三个菜单项。
 
 Windows 11：如果第一层菜单里没有，点 **显示更多选项**，或按 `Shift + F10`。
 
@@ -63,7 +63,7 @@ install.cmd -DryRun
 
 ## 使用
 
-在资源管理器里对文件夹（或文件夹空白处/驱动器/桌面）点右键，选择 **Open in http**；需要局域网共享时选 **open in http shared**（见下文）。
+在资源管理器里对文件夹（或文件夹空白处/驱动器/桌面）点右键，选择 **Open in http**；需要局域网共享时选 **Open in http shared**（见下文）。
 
 会弹出一个控制台窗口，显示类似：
 
@@ -89,9 +89,9 @@ install.cmd -DryRun
 
 **关闭那个控制台窗口，服务就停止了。**
 
-### 分享给局域网：open in http shared
+### 分享给局域网：Open in http shared
 
-右键选 **open in http shared**，打开的页面和普通入口完全一样，区别是服务绑定在 `0.0.0.0`，同一局域网内的其他设备也能访问。
+右键选 **Open in http shared**，打开的页面和普通入口完全一样，区别是服务绑定在 `0.0.0.0`，同一局域网内的其他设备也能访问。
 
 控制台里 `地址` 的下面会多出一行 `共享地址`：
 
@@ -136,11 +136,11 @@ python open_in_http.py "D:\some\folder" --port 9000
 python open_in_http.py "D:\some\folder" --host 0.0.0.0
 ```
 
-- `--host 0.0.0.0`：允许同一局域网内的其他设备访问 `http://本机IP:端口/`，效果等同右键菜单里的 **open in http shared**。首次运行时 Windows 防火墙可能会询问，请按需放行。
+- `--host 0.0.0.0`：允许同一局域网内的其他设备访问 `http://本机IP:端口/`，效果等同右键菜单里的 **Open in http shared**。首次运行时 Windows 防火墙可能会询问，请按需放行。
 - 环境变量 `OPEN_IN_HTTP_PORT`、`OPEN_IN_HTTP_HOST` 也可以设置默认值。
 - `--no-browser`：只启动服务，不自动开浏览器。
 
-> 安全提示：服务没有登录验证。默认的 `127.0.0.1` 只有本机能访问；**open in http shared** 和 `--host 0.0.0.0` 会让同一网络里的其他人也能访问，除非你清楚风险，不要长期暴露在不可信网络中。
+> 安全提示：服务没有登录验证。默认的 `127.0.0.1` 只有本机能访问；**Open in http shared** 和 `--host 0.0.0.0` 会让同一网络里的其他人也能访问，除非你清楚风险，不要长期暴露在不可信网络中。
 
 ## 卸载
 
@@ -197,7 +197,7 @@ Windows 11 的传统注册表菜单默认收在 **显示更多选项** 里，点
 
 **只能浏览和下载吗？**
 
-**Open in http** 和 **open in http shared** 都是只读入口。选择 **Open in http shared + upload** 或加上 `--upload` 可以上传文件。
+**Open in http** 和 **Open in http shared** 都是只读入口。选择 **Open in http shared + upload** 或加上 `--upload` 可以上传文件。
 
 ## 实现简述
 
@@ -227,7 +227,7 @@ Open a folder from the Windows Explorer context menu to browse, sort and downloa
 - Standard library only — no third-party dependencies.
 - A folder tree in the left sidebar that expands level by level, jumps on click and collapses with a single button.
 - Directory pages sortable by name, type, size and modified time (folders always come first).
-- **Open in http** and **open in http shared** provide local and LAN read-only access, respectively. **Open in http shared + upload** enables LAN access and token-protected uploads.
+- **Open in http** and **Open in http shared** provide local and LAN read-only access, respectively. **Open in http shared + upload** enables LAN access and token-protected uploads.
 - Automatic language detection: uses Chinese on Chinese systems and English on all other systems.
 - The console window is the server: **closing it stops the service**.
 - Uninstall by deleting registry keys; no system files are touched.
@@ -245,7 +245,7 @@ Open a folder from the Windows Explorer context menu to browse, sort and downloa
 | A drive | The drive's root |
 | Empty desktop | The Desktop folder |
 
-**Open in http**, **open in http shared**, and **Open in http shared + upload** appear in all four places.
+**Open in http**, **Open in http shared**, and **Open in http shared + upload** appear in all four places.
 
 Windows 11: if the entry is not in the first-level menu, click **Show more options** or press `Shift + F10`.
 
@@ -283,7 +283,7 @@ install.cmd -DryRun
 
 ### Usage
 
-Right-click a folder (or empty space in a folder, a drive, or the desktop) in Explorer and choose **Open in http** — or **open in http shared** to share it on the LAN (see below).
+Right-click a folder (or empty space in a folder, a drive, or the desktop) in Explorer and choose **Open in http** — or **Open in http shared** to share it on the LAN (see below).
 
 A console window opens and shows something like:
 
@@ -309,9 +309,9 @@ The browser opens that address automatically:
 
 **Close that console window and the server stops.**
 
-### Share on the LAN: open in http shared
+### Share on the LAN: Open in http shared
 
-Choosing **open in http shared** opens exactly the same page, but the server binds to `0.0.0.0` so other devices on the same LAN can reach it too.
+Choosing **Open in http shared** opens exactly the same page, but the server binds to `0.0.0.0` so other devices on the same LAN can reach it too.
 
 The console then prints an extra `Shared URL` line under `URL`:
 
@@ -356,11 +356,11 @@ python open_in_http.py "D:\some\folder" --port 9000
 python open_in_http.py "D:\some\folder" --host 0.0.0.0
 ```
 
-- `--host 0.0.0.0` lets other devices on the same LAN reach `http://<this-pc-ip>:<port>/` — the same as the **open in http shared** menu entry. Windows Firewall may ask for permission on first run; allow it as needed.
+- `--host 0.0.0.0` lets other devices on the same LAN reach `http://<this-pc-ip>:<port>/` — the same as the **Open in http shared** menu entry. Windows Firewall may ask for permission on first run; allow it as needed.
 - The `OPEN_IN_HTTP_PORT` and `OPEN_IN_HTTP_HOST` environment variables set defaults.
 - `--no-browser` starts the server without opening a browser.
 
-> Security: the server has no authentication. The default `127.0.0.1` is reachable from this machine only; **open in http shared** and `--host 0.0.0.0` expose it to everyone on your network, so do not leave that exposed on an untrusted network unless you understand the risk.
+> Security: the server has no authentication. The default `127.0.0.1` is reachable from this machine only; **Open in http shared** and `--host 0.0.0.0` expose it to everyone on your network, so do not leave that exposed on an untrusted network unless you understand the risk.
 
 ### Uninstall
 
@@ -417,7 +417,7 @@ Clicking the file name lets the browser decide whether to preview or download; t
 
 **Can it do anything besides browsing and downloading?**
 
-**Open in http** and **open in http shared** are read-only. To upload files, choose **Open in http shared + upload** or start the server with `--upload`.
+**Open in http** and **Open in http shared** are read-only. To upload files, choose **Open in http shared + upload** or start the server with `--upload`.
 
 ### Implementation notes
 

@@ -13,7 +13,7 @@
 param(
     [string]$PythonPath,
     [string]$MenuText = 'Open in http',
-    [string]$SharedMenuText = 'open in http shared',
+    [string]$SharedMenuText = 'Open in http shared',
     [switch]$DryRun,
     [string]$UploadMenuText = 'Open in http shared + upload'
 )
@@ -38,7 +38,7 @@ $T = if ($IsZh) {
         DoneTitle     = '安装完成。'
         DoneAdded     = '已添加右键菜单：“{0}”、“{1}”和“{2}”'
         DoneLocations = '可在以下位置使用：文件夹空白处、文件夹、驱动器、桌面空白处。'
-        DoneShared    = '“open in http shared”监听 0.0.0.0，无登录验证，请仅在可信网络中使用。'
+        DoneShared    = '“Open in http shared”监听 0.0.0.0，无登录验证，请仅在可信网络中使用。'
         DoneUpload    = '上传入口的口令显示在控制台。HTTP 明文传输口令和文件，请仅在可信网络临时使用。'
         DoneWin11     = 'Windows 11：若第一层菜单中看不到，请点“显示更多选项”或按 Shift+F10。'
         DoneUninstall = '卸载：运行 uninstall.cmd'
@@ -62,7 +62,7 @@ Or specify a path: install.cmd -PythonPath "C:\path\to\python.exe"
         DoneTitle     = 'Installation complete.'
         DoneAdded     = 'Added context menu entries: "{0}", "{1}", and "{2}"'
         DoneLocations = 'Available on: folder background, folders, drives, and desktop background.'
-        DoneShared    = '"open in http shared" listens on 0.0.0.0 without authentication; use on trusted networks only.'
+        DoneShared    = '"Open in http shared" listens on 0.0.0.0 without authentication; use on trusted networks only.'
         DoneUpload    = 'The upload entry shows its token in the console. HTTP sends the token and files in plaintext. Use temporarily on trusted networks only.'
         DoneWin11     = 'Windows 11: if not shown in the top-level menu, click "Show more options" or press Shift+F10.'
         DoneUninstall = 'Uninstall: run uninstall.cmd'
